@@ -424,17 +424,7 @@ final class ZenBpmWorkflowViewer {
                     subject);
             return Optional.empty();
         }
-        final Optional<ProcessInstanceRef> called;
-        try {
-            called = untilVisible(() -> rest.instance(key.getAsLong()), deadline);
-        } catch (final RuntimeException failure) {
-            if (ZenBpmKeys.isAKeyOfAPartitionTheEngineDoesNotHave(rest, key.getAsLong(), failure)) {
-                log.debug("ZenBPM[{}]: the history context '{}' of {} names a partition the engine does not have",
-                        adapterId, historyContext, subject);
-                return Optional.empty();
-            }
-            throw failure;
-        }
+        final var called = untilVisible(() -> rest.instance(key.getAsLong()), deadline);
         if (called.isEmpty()) {
             log.debug("ZenBPM[{}]: the engine holds no instance of the history context '{}' of {}", adapterId,
                     historyContext, subject);

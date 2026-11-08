@@ -63,14 +63,14 @@ the architecture and the implementation plan the adapter was built from are in
 The adapter is tested against exactly one ZenBPM engine build, and supports that one: tested, not
 newer. Today it is a build of the engine's `main`: it was pinned while no engine release carried the
 job lock the adapter's task delivery is built on (decision 15 in [`DECISIONS.md`](./DECISIONS.md)).
-The engine's release `v1.9.0` of 2026-10-17 contains the pinned commit. Moving the pin to an engine
+No engine release contains the pinned commit yet. Moving the pin to an engine
 release is the maintainers' step before the adapter's first release, because a release refuses an
 engine pin which is no engine release, see [Releasing](#releasing).
 
-| Pinned |                                                 Value                                                 |
-|--------|-------------------------------------------------------------------------------------------------------|
-| commit | `bdd795a399b6484d062d52ac90c0d0725cb0ad91` (2026-10-13)                                               |
-| image  | `ghcr.io/pbinitiative/zenbpm@sha256:d7808e30821a7349e0f42476d8aaa21ff92fc752c0ccc432771764d307b87ed0` |
+| Pinned |                                              Value                                              |
+|--------|-------------------------------------------------------------------------------------------------|
+| commit | `76638622e07e6eb83c54879f055f70963897e3fc` (2026-11-08)                                         |
+| image  | `localhost:5000/zenbpm@sha256:92bb4e2c39eca7282af3f5871f403775dc4e16ba257f5a7b8fc5b622bcc7062f` |
 
 The build reads both from `zenbpm.commit` and `zenbpm.image` in the root `pom.xml`. The integration
 tests start that image, and `EngineUnderTestIT` fails when the running container is not that image
@@ -262,7 +262,8 @@ again counts only the workflows created from the millisecond the start was plann
 engine knows no idempotent start (GAPS 17), and a workflow may stay invisible to the search for
 `workflow-visibility-timeout`. The probes which ask for a task and for a user task read the job by
 its key and the process of its instance, and answer for the scope they are asked about only
-(decision 11); a task id of a partition the engine does not have is unknown to it (decision 32),
+(decision 11); a task id of a partition the engine does not have is unknown to it, because the
+engine answers it `404` (decision 69, `ZenBpmProbesIT#aTaskIdTheEngineCannotPlaceIsUnknown`),
 and so is the job of a user task to the probe of a task, and the job of any other element to the
 probe of a user task (decision 51). The open tasks of a process are counted from the engine's
 statistics of every version it holds.
@@ -643,7 +644,7 @@ answers alone, so a failure wrapped by a caller is read like a plain one.
 `ZenBpmErrorsTest` holds every row, plain and wrapped, and fails when the table names a row it does
 not test, tests a row the table does not name, names a row twice or orders the rows differently.
 `ZenBpmErrorsIT` makes the pinned engine answer each status of the job, message, lock and start
-rows, `400`, `413` and `502`, and checks how each is read.
+rows, `400` and `413`, and checks how each is read.
 
 Only a permanent failure is not repeatable: `ZenBpmErrors.isRepeatable` is false for the first three
 rows and true for every other. The three narrower answers, a gone job, nobody waits and a lost lock,
@@ -652,11 +653,10 @@ to repeat.
 
 Where the status says less than it seems:
 
-- The engine answers `502` also for a key of a partition it does not have, such as a key another
-  engine handed out. The status alone cannot tell this apart from a node which could not be
-  reached, so such a key reads as unavailable. Where it matters, the probe for a task, the key's
-  partition (bits 12 to 21) is compared with the partitions `GET /system/status` reports
-  (decision 32 in [`DECISIONS.md`](./DECISIONS.md)).
+- A `404` names no partition. The engine answers it also for a key of a partition it does not
+  have, such as a key another engine handed out, as it answers any key it does not know: such a
+  job is a gone job (`ZenBpmErrorsIT#aJobOfAPartitionTheEngineDoesNotHaveIsGone`, decision 69 in
+  [`DECISIONS.md`](./DECISIONS.md)).
 - A `ZenBpmUnavailableException` may name a `2xx` status: the engine did what was asked, and only
   the body of its answer was lost or could not be read. It is repeatable all the same, because a
   permanent failure would block an operation the engine carried out. Not every repetition is

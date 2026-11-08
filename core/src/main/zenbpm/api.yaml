@@ -1,10 +1,10 @@
-# Copied unchanged from pbinitiative/zenbpm openapi/api.yaml at commit bdd795a399b6484d062d52ac90c0d0725cb0ad91 (2026-10-13), the commit of the image ghcr.io/pbinitiative/zenbpm@sha256:d7808e30821a7349e0f42476d8aaa21ff92fc752c0ccc432771764d307b87ed0.
+# Copied unchanged from pbinitiative/zenbpm openapi/api.yaml at commit 76638622e07e6eb83c54879f055f70963897e3fc (2026-11-08), the commit of the image localhost:5000/zenbpm@sha256:92bb4e2c39eca7282af3f5871f403775dc4e16ba257f5a7b8fc5b622bcc7062f.
 openapi: 3.0.0
 
 info:
   title: ZenBPM OpenAPI
   description: REST API for ZenBPM
-  version: 1.8.0
+  version: 1.9.0
   contact:
     name: API Support
     email: info@pbinitiative.org
@@ -3357,10 +3357,9 @@ components:
           items:
             $ref: "#/components/schemas/EvaluatedDecision"
         decisionOutput:
-          type: string
-          format: json
+          nullable: true
           x-go-type: json.RawMessage
-          description: Final output of the requested decision
+          description: Final output of the requested decision, any JSON value including null
     EvaluatedDecision:
       type: object
       properties:
@@ -3397,7 +3396,8 @@ components:
         inputExpression:
           type: string
         inputValue:
-          description: The evaluated input value (any type)
+          nullable: true
+          description: The evaluated input value, any JSON value including null
     EvaluatedOutput:
       type: object
       properties:
@@ -3406,7 +3406,8 @@ components:
         outputName:
           type: string
         outputValue:
-          description: The output value (any type)
+          nullable: true
+          description: The output value, any JSON value including null
     MatchedRule:
       type: object
       properties:
@@ -4081,7 +4082,13 @@ components:
           description: Configurable worker-routing type
         elementType:
           type: string
-          description: BPMN element type that created the job
+          description: BPMN element type that created the job; `START_EVENT` for the job of an execution listener
+        listenerEventType:
+          type: string
+          enum: [end]
+          description: >
+            The event type of the execution listener whose job this is: `end` on a start event.
+            Absent for the job of a task.
         processInstanceKey:
           type: integer
           format: int64

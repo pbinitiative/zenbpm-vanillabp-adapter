@@ -514,8 +514,6 @@ class ZenBpmWorkflowProbesTest {
                         4503599627370501L, "shop__Order", "active", null, "{\"amount\": 1000}"))),
                 Arguments.of("a 404", WORKFLOW_ID, answer(404, """
                         {"code":"NOT_FOUND","message":"process instance not found"}""")),
-                Arguments.of("a 502 for a key of a partition the engine does not have", WORKFLOW_ID, answer(502, """
-                        {"code":"CLUSTER_ERROR","message":"partition not found"}""")),
                 Arguments.of("a 500", WORKFLOW_ID, answer(500, """
                         {"code":"TECHNICAL_ERROR","message":"database is locked"}""")),
                 Arguments.of("an answer which cannot be read", WORKFLOW_ID, answer(200, "{\"key\": 1")),

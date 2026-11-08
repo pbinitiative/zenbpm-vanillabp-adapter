@@ -682,6 +682,9 @@ from its status, and this entry only answers what the task probes make of a `502
 the engine one more question. The workflow probe needs none of this, because a key there may only
 make an `ACTIVE` answer shorter, and every `502` falls through to the search (decision 25).
 
+*Superseded by decision 69: the engine answers such a key with `404`, so the task probes no longer
+read the partitions.*
+
 ### 33. A job whose instance names no workflow aggregate is failed without retries
 
 Decided by the implementation pipeline in place of the maintainers, as their policy for the
@@ -2127,6 +2130,34 @@ then showing up with nobody waiting for it, at least once a week.
 
 The jobs still do not depend on one another: each waits for `what-changed` alone, and a red job
 hides the answer of no other.
+
+### 69. A key of a partition the engine does not have is a key it does not know
+
+The engine answers a key naming a partition its cluster does not have, such as partition 0 or a
+partition of a larger cluster, as it answers any key it does not know: `404`, or an empty page where
+the endpoint lists what belongs to the key. The completion, the failure and the lock extension of
+such a job are `404` too. This holds once the cluster has formed its partitions; while it forms them
+it cannot tell such a key from one of a partition about to form, and answers `502` (the engine's
+`docs/reference/jobs.md`, "Keys of a partition the cluster does not have"). The deployment of each
+adapter id waits for the engine's readiness before its first request (`ZenBpmEngineWait`), and
+readiness answers `503` until the partitions are formed.
+
+So the adapter reads such a key as unknown without a check of its own. The task probes answer
+`UNKNOWN_TO_BPMS` on the `404` at once, and the walk over the adapters of a workflow's list costs
+what it cost (`ZenBpmProbesIT#aTaskIdTheEngineCannotPlaceIsUnknown`). A completion or cancellation
+of a task, and a history context the viewer follows, ask again until `workflow-visibility-timeout`
+passed, as for every key the engine does not know, because a lagging node answers `404` for a job it
+does not know yet. Both then say the engine does not know the key. A job of such a key is a gone
+job to `ZenBpmErrors.isGoneJob`, as every `404` on a job is
+(`ZenBpmErrorsIT#aJobOfAPartitionTheEngineDoesNotHaveIsGone`), and the REST client answers an
+instance or job of such a key as empty (`ZenBpmRestClientContractIT#aKeyOfAnUnknownPartitionIsEmpty`).
+
+Decision 30 stays: a `502` is unavailable and repeated. The engine still answers it for a partition
+without a leader, and for any key while the cluster forms its partitions. Nothing reads the
+partitions of `GET /system/status` any more, so the client no longer decodes them.
+
+This supersedes decision 32, which read the partitions after every `502` for a job, because the
+engine at the earlier pin answered `502` for a key of a partition it does not have.
 
 ### 71. On Spring Boot the adapter itself makes a section written as `{}` keep its keys
 

@@ -245,7 +245,7 @@ at-least-once.
 1. where the core hands a `workflowId` (from the start row, a task record or the election cache):
    `GET /v1/process-instances/<workflowId>`; an `active` or `failed` instance of one of the scope's
    scoped process ids whose id variable or business key is `<id>` -> ACTIVE. Every other answer
-   (another state, process or aggregate, a 404, a 502 for a key of another partition, any failure,
+   (another state, process or aggregate, a 404, also for a key of another partition, any failure,
    an id which is no positive number) falls through to step 2: the key may shorten a YES, never turn
    a negative into UNKNOWN_TO_BPMS (`ADAPTER-AUTHORS.md` 4.1);
 2. for each plain process id of the scope, stopping at the first which runs:
@@ -271,8 +271,8 @@ from `createdFrom = plannedAt` instead. A lookup which would read more than
 (`ZenBpmMessageStartScan`).
 
 `awarenessOfTask` / `awarenessOfUserTask`: a task id which is no positive number -> UNKNOWN without
-a request; `GET /v1/jobs/{key}`; 404 -> UNKNOWN; a 502 -> `GET /system/status`, a key of a partition
-it does not report -> UNKNOWN, a status naming no partition tells nothing (decision 32); a job of
+a request; `GET /v1/jobs/{key}`; 404 -> UNKNOWN, also for a key of a partition the engine does not
+have (decision 69); a job of
 the other kind -> UNKNOWN without reading its instance (`elementType` `USER_TASK` is a user task,
 every other type a task, decision 51); then the job's instance through the cache; instance not
 in scope -> UNKNOWN; job `active` or `failed` -> ACTIVE, `completed` or `terminated` -> COMPLETED;

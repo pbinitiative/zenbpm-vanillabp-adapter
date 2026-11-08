@@ -35,7 +35,7 @@ its own; where it does, the adapter opens it again, and the jobs arrive late for
 | Call | When | Why |
 |---|---|---|
 | `GET /system/health/ready` | while the first deployment waits for the engine, and on every health check | to deploy only once the engine is ready (`startup-wait`), and to answer the health check |
-| `GET /system/status` | once at the start, and when a task id names a partition the engine does not hold | to log and check the engine's version and commit, and to know the engine's partitions |
+| `GET /system/status` | once at the start | to log and check the engine's version and commit |
 | `POST /v1/process-definitions` | at the start, once per BPMN file of a workflow module | to deploy the file; an unchanged file gets no new version |
 | `POST /v1/dmn-resource-definitions` | at the start, once per DMN file of a workflow module | to deploy the decisions |
 | `GET /v1/process-definitions` | at the start, before phase one refuses a message, and while the viewer reads | to list the versions of a process, with their version tags |

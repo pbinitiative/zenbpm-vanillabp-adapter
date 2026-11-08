@@ -448,7 +448,8 @@ class ZenBpmUnsupportedConstructsTest {
                             <bpmn:completionCondition>=done</bpmn:completionCondition>
                           </bpmn:multiInstanceLoopCharacteristics>
                         </bpmn:serviceTask>
-                        """, RUN_DIFFERENTLY, "Orders/E (completionCondition, which the engine never reads)"),
+                        """, REFUSED,
+                        "Orders/E (completionCondition, which the engine refuses: every iteration of a multi-instance element runs to its end)"),
                 Arguments.of("timer written as an expression",
                         """
                                 <bpmn:intermediateCatchEvent id="E">

@@ -349,10 +349,6 @@ final class ZenBpmTaskOutcomes<A> {
         try {
             job = withinTheVisibilityWindow(() -> rest.job(key));
         } catch (final RuntimeException e) {
-            if (ZenBpmKeys.isAKeyOfAPartitionTheEngineDoesNotHave(rest, key, e)) {
-                throw taskNotFound(taskId, operation, "it names partition %d, which the engine does not have"
-                        .formatted(ZenBpmKeys.partitionOf(key)));
-            }
             throw notAnswered(taskId, operation, e);
         }
         return job.orElseThrow(() -> taskNotFound(taskId, operation, """

@@ -134,8 +134,8 @@
          values the build reads; EnginePinTest fails where a header or the table names
          others. The image is written without a tag in front
          of the '@', because Testcontainers refuses 'name:tag@digest'. -->
-    <zenbpm.commit>bdd795a399b6484d062d52ac90c0d0725cb0ad91</zenbpm.commit>
-    <zenbpm.image>ghcr.io/pbinitiative/zenbpm@sha256:d7808e30821a7349e0f42476d8aaa21ff92fc752c0ccc432771764d307b87ed0</zenbpm.image>
+    <zenbpm.commit>76638622e07e6eb83c54879f055f70963897e3fc</zenbpm.commit>
+    <zenbpm.image>localhost:5000/zenbpm@sha256:92bb4e2c39eca7282af3f5871f403775dc4e16ba257f5a7b8fc5b622bcc7062f</zenbpm.image>
   </properties>
 
   <dependencyManagement>

@@ -199,14 +199,24 @@ class ZenBpmErrorsIT {
     }
 
     @Test
-    @DisplayName("A key of a partition the engine does not have reads as unavailable")
-    void aKeyOfAPartitionTheEngineDoesNotHaveReadsAsUnavailable() {
-        final var read = assertThrows(ZenBpmApiException.class, () -> client.instance(KEY_OF_NO_PARTITION));
+    @DisplayName("A job of a partition the engine does not have is gone, for a completion, a failure and a lock extension")
+    void aJobOfAPartitionTheEngineDoesNotHaveIsGone() {
+        final var completion = assertThrows(ZenBpmApiException.class, () -> client.completeJob(KEY_OF_NO_PARTITION,
+                null));
+        final var failure = assertThrows(ZenBpmApiException.class, () -> client.failJob(KEY_OF_NO_PARTITION, null,
+                null));
+        final var extension = assertThrows(ZenBpmApiException.class, () -> client.extendJobLock(KEY_OF_NO_PARTITION,
+                "errors-node-1", Duration.ofMinutes(1)));
 
         assertAll(
-                () -> assertEquals(502, read.getStatus()),
-                () -> assertTrue(ZenBpmErrors.isUnavailable(read)),
-                () -> assertTrue(ZenBpmErrors.isRepeatable(read)));
+                () -> assertEquals(404, completion.getStatus()),
+                () -> assertTrue(ZenBpmErrors.isGoneJob(completion)),
+                () -> assertFalse(ZenBpmErrors.isUnavailable(completion)),
+                () -> assertEquals(404, failure.getStatus()),
+                () -> assertTrue(ZenBpmErrors.isGoneJob(failure)),
+                () -> assertEquals(404, extension.getStatus()),
+                () -> assertTrue(ZenBpmErrors.isGoneJob(extension)),
+                () -> assertFalse(ZenBpmErrors.lockLost(extension)));
     }
 
 }

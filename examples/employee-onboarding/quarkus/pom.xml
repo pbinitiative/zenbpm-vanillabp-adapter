@@ -17,7 +17,7 @@
     <zenbpm-vanillabp-adapter.version>2.0.0-SNAPSHOT</zenbpm-vanillabp-adapter.version>
     <vanillabp.version>2.0.0-SNAPSHOT</vanillabp.version>
     <!-- the engine the integration test starts: the one the adapter is tested against -->
-    <zenbpm.image>ghcr.io/pbinitiative/zenbpm@sha256:d7808e30821a7349e0f42476d8aaa21ff92fc752c0ccc432771764d307b87ed0</zenbpm.image>
+    <zenbpm.image>localhost:5000/zenbpm@sha256:92bb4e2c39eca7282af3f5871f403775dc4e16ba257f5a7b8fc5b622bcc7062f</zenbpm.image>
     <!-- without a parent nothing manages the versions of the build plugins -->
     <maven-compiler-plugin.version>3.15.0</maven-compiler-plugin.version>
     <maven-surefire-plugin.version>3.5.6</maven-surefire-plugin.version>

@@ -1,5 +1,5 @@
-// Copied from pbinitiative/zenbpm pkg/zenclient/proto/zenbpm.proto at commit bdd795a399b6484d062d52ac90c0d0725cb0ad91 (2026-10-13),
-// the commit of the image ghcr.io/pbinitiative/zenbpm@sha256:d7808e30821a7349e0f42476d8aaa21ff92fc752c0ccc432771764d307b87ed0.
+// Copied from pbinitiative/zenbpm pkg/zenclient/proto/zenbpm.proto at commit 76638622e07e6eb83c54879f055f70963897e3fc (2026-11-08),
+// the commit of the image localhost:5000/zenbpm@sha256:92bb4e2c39eca7282af3f5871f403775dc4e16ba257f5a7b8fc5b622bcc7062f.
 // One deliberate edit: the option java_package below the go_package, which puts the generated
 // classes into this adapter's package. Everything else is as the engine wrote it.
 edition = "2023";
@@ -106,7 +106,7 @@ message LockExtended {
 // Values of ErrorResult.code. Zero means the error carries no code.
 enum JobStreamErrorCode {
   JOB_STREAM_ERROR_CODE_UNSPECIFIED = 0;
-  // The lock lapsed, the job was completed or failed, or it was never delivered to this stream.
+  // The lock lapsed, the job was completed or failed, it was never delivered to this stream, or no job has the key.
   JOB_STREAM_ERROR_CODE_LOCK_NOT_HELD = 1;
   // The job is currently locked for a different client id.
   JOB_STREAM_ERROR_CODE_LOCK_HELD_BY_OTHER_CLIENT = 2;
@@ -157,6 +157,9 @@ message WaitingJob {
   // out issues no tokens, as during a rolling upgrade; the failure then names none, and a client
   // which copies the field whether or not it is present sends 0, which names none as well.
   int64 delivery_token = 12;
+  // The event type of the execution listener whose job this is: "end" for a listener on a
+  // start event. Absent for the job of a task.
+  string listener_event_type = 13;
 }
 
 message ErrorResult {

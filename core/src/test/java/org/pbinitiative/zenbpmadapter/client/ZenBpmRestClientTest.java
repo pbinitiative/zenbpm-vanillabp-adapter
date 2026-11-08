@@ -189,7 +189,7 @@ class ZenBpmRestClientTest {
                   "nodes": {"zen-2": {"id": "zen-2"}, "zen-1": {"id": "zen-1"}}
                 }""");
 
-        assertEquals(new EngineStatus("v1.8.0", "0123456789ab", List.of("zen-1", "zen-2"), List.of(1)),
+        assertEquals(new EngineStatus("v1.8.0", "0123456789ab", List.of("zen-1", "zen-2")),
                 client.status());
     }
 

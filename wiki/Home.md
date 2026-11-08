@@ -92,7 +92,7 @@ default. The image is the one this adapter is tested against, see
 [below](#the-engine-this-adapter-is-tested-against):
 
 ```bash
-docker run --rm -p 18080:8080 -p 9090:9090 ghcr.io/pbinitiative/zenbpm@sha256:d7808e30821a7349e0f42476d8aaa21ff92fc752c0ccc432771764d307b87ed0
+docker run --rm -p 18080:8080 -p 9090:9090 localhost:5000/zenbpm@sha256:92bb4e2c39eca7282af3f5871f403775dc4e16ba257f5a7b8fc5b622bcc7062f
 ```
 
 The engine keeps its data inside the container, so `--rm` gives you a fresh engine on every run.
@@ -221,8 +221,8 @@ carried the job lock the task delivery is built on, and the pin moves to an engi
 the adapter's first release, which refuses a pin on the engine's `main`
 (`ReleaseScriptTest#aPinOnTheEnginesMainIsRefused`). The build is one of the engine's `main`:
 
-- commit `bdd795a399b6484d062d52ac90c0d0725cb0ad91`,
-- image `ghcr.io/pbinitiative/zenbpm@sha256:d7808e30821a7349e0f42476d8aaa21ff92fc752c0ccc432771764d307b87ed0`.
+- commit `76638622e07e6eb83c54879f055f70963897e3fc`,
+- image `localhost:5000/zenbpm@sha256:92bb4e2c39eca7282af3f5871f403775dc4e16ba257f5a7b8fc5b622bcc7062f`.
 
 At startup the adapter asks the engine which commit it runs, and warns where it is another one
 (`ZenBpmEnvironmentInfoTest#anotherCommitIsOneWarning`). A newer engine may work; nobody tested

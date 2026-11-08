@@ -62,8 +62,7 @@ import io.vanillabp.spi.process.TaskNotFoundException;
 class ZenBpmTaskOutcomesTest {
 
     /**
-     * A key of partition 1, the one partition the fake engine reports: a key carries its partition
-     * in bits 12 to 21.
+     * A key of partition 1: a key carries its partition in bits 12 to 21.
      */
     private static final long JOB = (1L << 52) | (1L << 12) | 600;
 
@@ -238,24 +237,6 @@ class ZenBpmTaskOutcomesTest {
                         .getMessage()
                         .contains("it is no key of this engine"), gone.getMessage()),
                 () -> assertEquals(List.of(), requests()));
-    }
-
-    @Test
-    @DisplayName("A key of a partition the engine does not report is not found: the engine answers 502 for it, and its partitions tell it apart")
-    void aKeyOfAPartitionTheEngineDoesNotHaveIsNotFound() {
-        final var keyOfPartitionTwo = (1L << 52) | (2L << 12);
-        engine.answers("GET", "/v1/jobs/%d".formatted(keyOfPartitionTwo), 502, """
-                {"code":"CLUSTER_ERROR","message":"partition 2 not found"}""");
-        engine.answers("GET", "/system/status", 200, """
-                {"git": {"commitId": "%s"}, "build": {"version": "v1.8.0"}, "nodes": {"zen-1": {}},
-                 "partitions": {"1": {"id": 1}}}""".formatted(FakeEngine.pinnedCommitAsReported()));
-
-        final var gone = assertThrows(TaskNotFoundException.class, () -> check(PhaseOperation.COMPLETE_TASK, String
-                .valueOf(keyOfPartitionTwo)));
-
-        assertTrue(gone
-                .getMessage()
-                .contains("it names partition 2, which the engine does not have"), gone.getMessage());
     }
 
     @Test

@@ -202,11 +202,9 @@ public final class ZenBpmErrors {
     /**
      * Whether the engine could not be asked: no answer arrived in time, the connection failed or
      * broke, an answer could not be read, or the engine (<code>502</code>) or a proxy in front of
-     * it (<code>503</code>, <code>504</code>) answered that the request did not get through.
-     * <p>
-     * A <code>502</code> is also what the engine answers for a key whose partition it does not
-     * have, for example a key another engine handed out. The status alone does not tell the two
-     * apart.
+     * it (<code>503</code>, <code>504</code>) answered that the request did not get through. The
+     * engine answers <code>502</code> where the partition of a key has no leader right now, or the
+     * cluster is still forming its partitions.
      *
      * @param throwable What the call failed with
      * @return Whether the engine could not be asked

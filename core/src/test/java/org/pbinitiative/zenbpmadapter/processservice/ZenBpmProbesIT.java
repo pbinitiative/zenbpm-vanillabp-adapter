@@ -7,7 +7,6 @@ package org.pbinitiative.zenbpmadapter.processservice;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -31,7 +30,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.pbinitiative.zenbpmadapter.TestCollaborators;
 import org.pbinitiative.zenbpmadapter.TestScoping;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmAdapterConfiguration;
-import org.pbinitiative.zenbpmadapter.client.ZenBpmApiException;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmClientFactory;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmRestClient;
 import org.pbinitiative.zenbpmadapter.client.api.CreateInstanceRequest;
@@ -68,7 +66,7 @@ class ZenBpmProbesIT {
 
     /**
      * A key of partition 0, which holds what every partition shares, like the process definitions.
-     * The engine answers <code>502</code> for it.
+     * The engine answers <code>404</code> for it, as for any key it does not know.
      */
     private static final String KEY_OF_NO_PARTITION = "1";
 
@@ -159,7 +157,7 @@ class ZenBpmProbesIT {
     }
 
     @Test
-    @DisplayName("A key the engine answers 502 for falls through to the search, which decides")
+    @DisplayName("A key of a partition the engine does not have falls through to the search, which decides")
     void aKeyOfNoPartitionFallsThroughToTheSearch() {
         final var aggregateId = uniqueAggregateId();
         start("probe-order", aggregateId, true);
@@ -243,17 +241,13 @@ class ZenBpmProbesIT {
     }
 
     @Test
-    @DisplayName("A task id the engine cannot place is unknown: a key of a partition it does not have, which it answers 502 for, and a key nobody holds")
+    @DisplayName("A task id the engine cannot place is unknown: a key of a partition it does not have, which it answers 404 for, and a key nobody holds")
     void aTaskIdTheEngineCannotPlaceIsUnknown() {
         final var keyOfPartitionTwo = String.valueOf((1L << 52) | (2L << 12));
         final var keyNobodyHolds = String.valueOf(1L << 12);
 
         assertAll(
-                () -> assertEquals(List.of(1), rest
-                        .status()
-                        .partitions()),
-                () -> assertEquals(502, assertThrows(ZenBpmApiException.class, () -> rest.job(Long.parseLong(
-                        keyOfPartitionTwo))).getStatus()),
+                () -> assertEquals(Optional.empty(), rest.job(Long.parseLong(keyOfPartitionTwo))),
                 () -> assertEquals(WorkflowAwareness.UNKNOWN_TO_BPMS, processService.awarenessOfTask(ORDERS, "order",
                         KEY_OF_NO_PARTITION)),
                 () -> assertEquals(WorkflowAwareness.UNKNOWN_TO_BPMS, processService.awarenessOfUserTask(ORDERS,

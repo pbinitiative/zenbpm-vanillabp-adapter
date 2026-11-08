@@ -661,15 +661,12 @@ class ZenBpmWorkflowViewerTest {
     }
 
     @Test
-    @DisplayName("A history context of a partition the engine does not have is unknown, and a failure to read it throws")
+    @DisplayName("A history context of a partition the engine does not have is unknown, as the engine answers it 404, and a failure to read it throws")
     void aContextOfAnotherPartitionIsUnknown() {
         searchFinds(root("active", 0));
         final var otherPartition = 4096L * 7;
-        engine.answers("GET", "/v1/process-instances/%d".formatted(otherPartition), 502, """
-                {"code":"CLUSTER_ERROR","message":"partition not found"}""");
-        engine.answers("GET", "/system/status", 200, """
-                {"git": {"commitId": "%s"}, "build": {"version": "v1.8.0"}, "nodes": {"zen-1": {}},
-                 "partitions": {"1": {"id": 1}}}""".formatted(FakeEngine.pinnedCommitAsReported()));
+        engine.answers("GET", "/v1/process-instances/%d".formatted(otherPartition), 404, """
+                {"code":"NOT_FOUND","message":"process instance not found"}""");
         engine.answers("GET", "/v1/process-instances/5", 503, null);
 
         final var ofAnotherPartition = processService.getWorkflowHistory("shop", "Order", null, "order-1", String

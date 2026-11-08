@@ -145,7 +145,6 @@ class ZenBpmRestClientContractIT {
         assertEquals(1, status
                 .nodes()
                 .size(), status::toString);
-        assertEquals(List.of(1), status.partitions(), status::toString);
     }
 
     @Test
@@ -1063,13 +1062,11 @@ class ZenBpmRestClientContractIT {
     }
 
     @Test
-    @DisplayName("A key of a partition the engine does not have is a 502, not a 404")
-    void aKeyOfAnUnknownPartitionIsA502() {
-        final var instance = assertThrows(ZenBpmApiException.class, () -> client.instance(KEY_OF_NO_PARTITION));
-        final var job = assertThrows(ZenBpmApiException.class, () -> client.job(KEY_OF_NO_PARTITION));
-
-        assertEquals(502, instance.getStatus());
-        assertEquals(502, job.getStatus());
+    @DisplayName("A key of a partition the engine does not have is empty, as a key nobody holds is")
+    void aKeyOfAnUnknownPartitionIsEmpty() {
+        assertEquals(Optional.empty(), client.instance(KEY_OF_NO_PARTITION));
+        assertEquals(Optional.empty(), client.job(KEY_OF_NO_PARTITION));
+        assertEquals(Optional.empty(), client.activeElementsOf(KEY_OF_NO_PARTITION));
     }
 
     /**

@@ -23,15 +23,15 @@ import org.w3c.dom.Node;
  * any other element with sequence flows the engine does not know, an ad-hoc sub-process or a
  * transaction for example; a sub-process with more than one start event; a non-interrupting error
  * start event; an event-based gateway with a condition or leading to anything but an intermediate
- * catch event; a boolean attribute it cannot read. The engine would refuse the file with a
+ * catch event; a multi-instance element with a completion condition; a boolean attribute it
+ * cannot read. The engine would refuse the file with a
  * <code>400</code>; refused here, the message names every element at once.</li>
  * <li>what the engine deploys and then runs differently from the model. It drops the event
  * definition of a signal or conditional start event, of a signal, escalation, compensation or cancel
  * end event, and of an error end event whose definition has no id. It evaluates a condition only on
  * a flow leaving an exclusive or inclusive gateway and only where it starts with <code>=</code>, and
  * it never takes a flow without a condition of such a gateway with more than one flow, unless it is
- * the default. It runs an element with a standard loop once, and never reads a completion condition
- * or a loop cardinality. It takes literally what Camunda 8 evaluates when it starts with
+ * the default. It runs an element with a standard loop once, and never reads a loop cardinality. It takes literally what Camunda 8 evaluates when it starts with
  * <code>=</code>: message names, called processes, job types, decision ids and candidate groups. It
  * never starts a workflow from an event-based gateway, nor from a receive task inside a
  * sub-process. And it fails on a timer written as an expression (it reads ISO 8601 only), on a
@@ -389,7 +389,8 @@ public final class ZenBpmUnsupportedConstructs {
                 if ("completionCondition".equals(characteristicKind) && !characteristic
                         .getTextContent()
                         .isBlank()) {
-                    runDifferently.add(line(element, "completionCondition, which the engine never reads"));
+                    refusedByTheEngine.add(line(element,
+                            "completionCondition, which the engine refuses: every iteration of a multi-instance element runs to its end"));
                 } else if ("loopCardinality".equals(characteristicKind)) {
                     runDifferently.add(line(element, "loopCardinality, which the engine never reads"));
                 }
