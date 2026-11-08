@@ -40,6 +40,14 @@ class ZenBpmUnsupportedConstructsTest {
 
     private static final String WITHOUT_AN_AGGREGATE = "These would start a workflow for which nobody built a workflow aggregate, because the engine starts it on its own:";
 
+    private static final String STARTED_BY_VANILLABP = "VanillaBP hears that the workflow started through an execution listener of its own on these start events, and the engine runs one listener per start event. Serving a listener of the model is not supported, unlike allow-listeners of the Camunda 8 adapter:";
+
+    /**
+     * The job type of the listener this adapter writes on the start events of the process
+     * <code>Orders</code>.
+     */
+    private static final String START_REPORT_TYPE = "vanillabp__started__Orders";
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("constructs")
     @DisplayName("Every construct ZenBPM cannot run is refused under the reason which applies, naming process and element")
@@ -50,7 +58,7 @@ class ZenBpmUnsupportedConstructsTest {
         final String line
     ) {
         final var failure = assertThrows(IllegalStateException.class, () -> ZenBpmUnsupportedConstructs.check(
-                "shop", model(elements), true));
+                "shop", model(elements), true, START_REPORT_TYPE));
 
         assertAll(
                 () -> assertTrue(failure
@@ -137,14 +145,14 @@ class ZenBpmUnsupportedConstructsTest {
                           </bpmn:multiInstanceLoopCharacteristics>
                         </bpmn:serviceTask>
                         """),
-                true));
+                true, START_REPORT_TYPE));
     }
 
     @Test
     @DisplayName("Several offences of a file are named in one message, grouped by why they cannot run, in the order of the file")
     void severalOffencesAreNamedInOneMessage() {
         final var failure = assertThrows(IllegalStateException.class, () -> ZenBpmUnsupportedConstructs.check(
-                "shop", fixture("three-offences.bpmn"), true));
+                "shop", fixture("three-offences.bpmn"), true, START_REPORT_TYPE));
 
         assertEquals(
                 """
@@ -164,7 +172,7 @@ class ZenBpmUnsupportedConstructsTest {
     @DisplayName("A process nobody claims is refused for what the engine cannot run as modelled, but not for an instantiating receive task")
     void aProcessNobodyClaimsIsRefusedOnlyForWhatTheEngineCannotRun() {
         final var refused = assertThrows(IllegalStateException.class, () -> ZenBpmUnsupportedConstructs.check(
-                "shop", fixture("three-offences.bpmn"), false));
+                "shop", fixture("three-offences.bpmn"), false, START_REPORT_TYPE));
 
         assertAll(
                 () -> assertTrue(refused
@@ -178,7 +186,7 @@ class ZenBpmUnsupportedConstructsTest {
                         .contains(WITHOUT_AN_AGGREGATE), refused.getMessage()),
                 () -> assertDoesNotThrow(() -> ZenBpmUnsupportedConstructs.check("shop", model("""
                         <bpmn:receiveTask id="OrderReceived" instantiate="true" messageRef="Message_Paid" />
-                        """), false)));
+                        """), false, START_REPORT_TYPE)));
     }
 
     @Test
@@ -193,7 +201,7 @@ class ZenBpmUnsupportedConstructsTest {
                                 </bpmn:definitions>
                                 """.getBytes(StandardCharsets.UTF_8)))
                         .getFirst(),
-                true));
+                true, START_REPORT_TYPE));
 
         assertAll(
                 () -> assertTrue(failure
@@ -206,6 +214,44 @@ class ZenBpmUnsupportedConstructsTest {
                         .contains(
                                 "    - Orders/Message_Ordered (message name written as an expression, which the engine takes literally)\n"),
                         failure.getMessage()));
+    }
+
+    @Test
+    @DisplayName("Listeners the engine runs as modelled pass: the adapter's own start listener in a claimed process, a listener on a start event of a process nobody claims, and a listener on the process element, which the engine deploys and never runs")
+    void listenersTheEngineRunsPass() {
+        assertAll(
+                () -> assertDoesNotThrow(() -> ZenBpmUnsupportedConstructs.check("shop", model(startEventListening(
+                        START_REPORT_TYPE)), true, START_REPORT_TYPE)),
+                () -> assertDoesNotThrow(() -> ZenBpmUnsupportedConstructs.check("shop", model(startEventListening(
+                        "order-started")), false, START_REPORT_TYPE)),
+                () -> assertDoesNotThrow(() -> ZenBpmUnsupportedConstructs.check("shop", model("""
+                        <bpmn:extensionElements>
+                          <zenbpm:executionListeners>
+                            <zenbpm:executionListener eventType="cancel" type="order-cancelled" />
+                          </zenbpm:executionListeners>
+                        </bpmn:extensionElements>
+                        """), true, START_REPORT_TYPE)));
+    }
+
+    @Test
+    @DisplayName("A listener the engine refuses is refused also in a process nobody claims")
+    void aListenerTheEngineRefusesIsRefusedInAnUnclaimedProcess() {
+        final var failure = assertThrows(IllegalStateException.class, () -> ZenBpmUnsupportedConstructs.check(
+                "shop", model("""
+                        <bpmn:serviceTask id="E">
+                          <bpmn:extensionElements>
+                            <zenbpm:executionListeners>
+                              <zenbpm:executionListener eventType="end" type="shipped" />
+                            </zenbpm:executionListeners>
+                          </bpmn:extensionElements>
+                        </bpmn:serviceTask>
+                        """), false, START_REPORT_TYPE));
+
+        assertTrue(failure
+                .getMessage()
+                .contains(
+                        "    - Orders/E (execution listener, which the engine runs only on a start event directly under the process)\n"),
+                failure.getMessage());
     }
 
     static Stream<Arguments> constructs() {
@@ -450,6 +496,73 @@ class ZenBpmUnsupportedConstructsTest {
                         </bpmn:serviceTask>
                         """, REFUSED,
                         "Orders/E (completionCondition, which the engine refuses: every iteration of a multi-instance element runs to its end)"),
+                Arguments.of("task listener", """
+                        <bpmn:userTask id="E">
+                          <bpmn:extensionElements>
+                            <zenbpm:taskListeners>
+                              <zenbpm:taskListener eventType="complete" type="audit" />
+                            </zenbpm:taskListeners>
+                          </bpmn:extensionElements>
+                        </bpmn:userTask>
+                        """, REFUSED, "Orders/E (task listener, which the engine refuses on every element)"),
+                Arguments.of("execution listener on a task", """
+                        <bpmn:serviceTask id="E">
+                          <bpmn:extensionElements>
+                            <zenbpm:executionListeners>
+                              <zenbpm:executionListener eventType="end" type="shipped" />
+                            </zenbpm:executionListeners>
+                          </bpmn:extensionElements>
+                        </bpmn:serviceTask>
+                        """, REFUSED,
+                        "Orders/E (execution listener, which the engine runs only on a start event directly under the process)"),
+                Arguments.of("execution listener on a start event of a sub-process", """
+                        <bpmn:subProcess id="Inner">
+                          <bpmn:startEvent id="E">
+                            <bpmn:extensionElements>
+                              <zenbpm:executionListeners>
+                                <zenbpm:executionListener eventType="end" type="inner-started" />
+                              </zenbpm:executionListeners>
+                            </bpmn:extensionElements>
+                          </bpmn:startEvent>
+                        </bpmn:subProcess>
+                        """, REFUSED,
+                        "Orders/E (execution listener, which the engine runs only on a start event directly under the process)"),
+                Arguments.of("execution listener of another event type on a start event", """
+                        <bpmn:startEvent id="E">
+                          <bpmn:extensionElements>
+                            <zenbpm:executionListeners>
+                              <zenbpm:executionListener eventType="start" type="order-starting" />
+                            </zenbpm:executionListeners>
+                          </bpmn:extensionElements>
+                        </bpmn:startEvent>
+                        """, REFUSED,
+                        "Orders/E (execution listener of eventType=\"start\", where the engine runs eventType=\"end\" only on a start event)"),
+                Arguments.of("two execution listeners on a start event", """
+                        <bpmn:startEvent id="E">
+                          <bpmn:extensionElements>
+                            <zenbpm:executionListeners>
+                              <zenbpm:executionListener eventType="end" type="vanillabp__started__Orders" />
+                              <zenbpm:executionListener eventType="end" type="order-started" />
+                            </zenbpm:executionListeners>
+                          </bpmn:extensionElements>
+                        </bpmn:startEvent>
+                        """, REFUSED, "Orders/E (2 execution listeners, where the engine runs one per start event)"),
+                Arguments.of("execution listener outside executionListeners", """
+                        <bpmn:startEvent id="E">
+                          <bpmn:extensionElements>
+                            <zenbpm:executionListener eventType="end" type="order-started" />
+                          </bpmn:extensionElements>
+                        </bpmn:startEvent>
+                        """, REFUSED,
+                        "Orders/E (execution listener outside executionListeners, which the engine refuses)"),
+                Arguments.of("execution listener whose type is an expression", startEventListening("=listenerType"),
+                        REFUSED, "Orders/E (execution listener without a literal type, which the engine refuses)"),
+                Arguments.of("execution listener of the model on a start event of a claimed process",
+                        startEventListening("order-started"), STARTED_BY_VANILLABP,
+                        "Orders/E (execution listener of type 'order-started')"),
+                Arguments.of("execution listener of another VanillaBP type on a start event of a claimed process",
+                        startEventListening("vanillabp__started__Invoices"), STARTED_BY_VANILLABP,
+                        "Orders/E (execution listener of type 'vanillabp__started__Invoices')"),
                 Arguments.of("timer written as an expression",
                         """
                                 <bpmn:intermediateCatchEvent id="E">
@@ -472,6 +585,19 @@ class ZenBpmUnsupportedConstructsTest {
 
     // a process 'Orders' in 'order.bpmn' with a service task 'Pay' and an end event 'Done', and
     // the given elements
+    // a start event of the process itself with one end listener of the given type
+    private static String startEventListening(final String type) {
+        return """
+                <bpmn:startEvent id="E">
+                  <bpmn:extensionElements>
+                    <zenbpm:executionListeners>
+                      <zenbpm:executionListener eventType="end" type="%s" />
+                    </zenbpm:executionListeners>
+                  </bpmn:extensionElements>
+                </bpmn:startEvent>
+                """.formatted(type);
+    }
+
     private static ZenBpmBpmnModel model(final String elements) {
         final var bpmn = """
                 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"

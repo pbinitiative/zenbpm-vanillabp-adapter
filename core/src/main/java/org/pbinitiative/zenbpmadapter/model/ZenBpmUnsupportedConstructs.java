@@ -23,7 +23,10 @@ import org.w3c.dom.Node;
  * any other element with sequence flows the engine does not know, an ad-hoc sub-process or a
  * transaction for example; a sub-process with more than one start event; a non-interrupting error
  * start event; an event-based gateway with a condition or leading to anything but an intermediate
- * catch event; a multi-instance element with a completion condition; a boolean attribute it
+ * catch event; a multi-instance element with a completion condition; a task listener; an
+ * execution listener anywhere but on a start event directly under the process, one there of
+ * another event type than <code>end</code>, more than one there, one outside
+ * <code>executionListeners</code>, and one without a literal type; a boolean attribute it
  * cannot read. The engine would refuse the file with a
  * <code>400</code>; refused here, the message names every element at once.</li>
  * <li>what the engine deploys and then runs differently from the model. It drops the event
@@ -42,11 +45,18 @@ import org.w3c.dom.Node;
  * id&gt;</code>.</li>
  * <li>what would start a workflow nobody built a workflow aggregate for: a receive task of the
  * process itself with <code>instantiate="true"</code>.</li>
+ * <li>an execution listener the model brings itself on a start event of the process itself. The
+ * engine runs one listener per start event, and the adapter needs that place to hear that the
+ * workflow started; nothing of the application serves a listener of the model, so the workflow
+ * would wait at its start for good. Only the listener this adapter writes there itself passes, so
+ * a model wired before is taken again.</li>
  * </ul>
  * The first two kinds are refused in every process of the file, also in one no workflow service
  * claims, because the adapter deploys the whole file and whoever serves that process would get
- * something other than its model. The third is refused only in a claimed process: a process nobody
- * claims belongs to somebody else, who starts it as they please.
+ * something other than its model. The last two are refused only in a claimed process: a process
+ * nobody claims belongs to somebody else, who starts it as they please and serves its listeners.
+ * A listener on the process element itself is left to the engine, which deploys it and never runs
+ * it.
  * <p>
  * Boolean attributes are read as the engine reads them, see {@link ZenBpmBooleans}.
  */
@@ -95,15 +105,19 @@ public final class ZenBpmUnsupportedConstructs {
      * @param workflowModuleId The workflow module the file belongs to
      * @param model The model of the file, as it was read
      * @param claimed Whether a workflow service of the application claims the process of the file
+     * @param startReportType The job type of the listener through which this adapter hears that a
+     *            workflow of the process started, see
+     *            {@link ZenBpmMarkerTasks#startMarkerJobType(String)}
      * @throws IllegalStateException Naming the file, and every element with its process and why
      *             it cannot run
      */
     public static void check(
         final String workflowModuleId,
         final ZenBpmBpmnModel model,
-        final boolean claimed
+        final boolean claimed,
+        final String startReportType
     ) {
-        final var findings = new Findings(model.bpmnProcessId());
+        final var findings = new Findings(model.bpmnProcessId(), startReportType);
         findings.read(model
                 .document()
                 .getDocumentElement(), processOf(model), claimed);
@@ -170,6 +184,10 @@ public final class ZenBpmUnsupportedConstructs {
 
         private final List<String> startWithoutAnAggregate = new ArrayList<>();
 
+        private final List<String> startReportedByVanillaBp = new ArrayList<>();
+
+        private final String startReportType;
+
         // every element of the process, by its id, to tell what a flow leaves and where it leads
         private final Map<String, Element> elements = new HashMap<>();
 
@@ -178,8 +196,12 @@ public final class ZenBpmUnsupportedConstructs {
 
         private Element process;
 
-        private Findings(final String processId) {
+        private Findings(
+            final String processId,
+            final String startReportType
+        ) {
             this.processId = processId;
+            this.startReportType = startReportType;
         }
 
         private void read(
@@ -203,7 +225,8 @@ public final class ZenBpmUnsupportedConstructs {
         }
 
         private boolean isEmpty() {
-            return refusedByTheEngine.isEmpty() && runDifferently.isEmpty() && startWithoutAnAggregate.isEmpty();
+            return refusedByTheEngine.isEmpty() && runDifferently.isEmpty() && startWithoutAnAggregate
+                    .isEmpty() && startReportedByVanillaBp.isEmpty();
         }
 
         private String describe() {
@@ -214,6 +237,11 @@ public final class ZenBpmUnsupportedConstructs {
             section(description, """
                     These would start a workflow for which nobody built a workflow aggregate, because \
                     the engine starts it on its own:""", startWithoutAnAggregate);
+            section(description, """
+                    VanillaBP hears that the workflow started through an execution listener of its own on \
+                    these start events, and the engine runs one listener per start event. Serving a listener \
+                    of the model is not supported, unlike allow-listeners of the Camunda 8 adapter:""",
+                    startReportedByVanillaBp);
             description.append("""
                     Model them with what ZenBPM runs, or take them out of the file.""");
             return description.toString();
@@ -264,6 +292,7 @@ public final class ZenBpmUnsupportedConstructs {
                 checkChild(element, kind, child, container);
             }
             checkExtensions(element, kind);
+            checkListeners(element, kind, container, claimed);
             switch (kind) {
                 case "intermediateThrowEvent" -> checkThrowEvent(element);
                 case "sequenceFlow" -> checkCondition(element);
@@ -424,6 +453,58 @@ public final class ZenBpmUnsupportedConstructs {
                         runDifferently.add(line(element,
                                 "businessKey not written as an expression, which the engine fails on when a workflow reaches it"));
                     }
+                }
+            }
+        }
+
+        // the engine runs an execution listener in one place only, and VanillaBP needs that place in
+        // a claimed process; a listener on the process element itself is not walked, and the engine
+        // deploys it without running it
+        private void checkListeners(
+            final Element element,
+            final String kind,
+            final Element container,
+            final boolean claimed
+        ) {
+            for (final var localName : List.of("taskListeners", "taskListener")) {
+                if (!ZenBpmModelReader
+                        .extensions(element, localName)
+                        .isEmpty()) {
+                    refusedByTheEngine.add(line(element, "task listener, which the engine refuses on every element"));
+                }
+            }
+            if (!ZenBpmModelReader
+                    .extensions(element, "executionListener")
+                    .isEmpty()) {
+                refusedByTheEngine.add(line(element,
+                        "execution listener outside executionListeners, which the engine refuses"));
+            }
+            final var listeners = ZenBpmModelReader.executionListenersOf(element);
+            if (listeners.isEmpty()) {
+                return;
+            }
+            if (!"startEvent".equals(kind) || (container != process)) {
+                refusedByTheEngine.add(line(element,
+                        "execution listener, which the engine runs only on a start event directly under the process"));
+                return;
+            }
+            if (listeners.size() > 1) {
+                refusedByTheEngine.add(line(element,
+                        "%d execution listeners, where the engine runs one per start event".formatted(listeners
+                                .size())));
+            }
+            for (final var listener : listeners) {
+                final var eventType = listener.getAttribute("eventType");
+                final var type = listener.getAttribute("type");
+                if (!"end".equals(eventType)) {
+                    refusedByTheEngine.add(line(element,
+                            "execution listener of eventType=\"%s\", where the engine runs eventType=\"end\" only on a start event"
+                                    .formatted(eventType)));
+                } else if (type.isBlank() || writtenAsAnExpression(type)) {
+                    refusedByTheEngine.add(line(element,
+                            "execution listener without a literal type, which the engine refuses"));
+                } else if (claimed && !startReportType.equals(type)) {
+                    startReportedByVanillaBp.add(line(element, "execution listener of type '%s'".formatted(type)));
                 }
             }
         }

@@ -173,9 +173,17 @@ anything is deployed, naming every element: conditional, escalation, compensatio
 script, manual and plain tasks, complex gateways, ad-hoc sub-processes and transactions; standard
 loops, completion conditions and loop cardinalities; conditions outside exclusive and inclusive
 gateways or without `=`; values Camunda 8 evaluates as FEEL where the engine takes them as they are
-written (timers, message names, called processes, job types, decision ids, candidate groups); and a
-called decision bound by `deployment` or named with more than one `.`
-(`ZenBpmUnsupportedConstructsTest#everyConstructIsRefused`).
+written (timers, message names, called processes, job types, decision ids, candidate groups); a
+called decision bound by `deployment` or named with more than one `.`; task listeners, and execution
+listeners anywhere but one `end` listener with a literal type on a start event of the process
+itself (`ZenBpmUnsupportedConstructsTest#everyConstructIsRefused`). A listener on the process
+element itself is left to the engine, which deploys it and never runs it
+(`ZenBpmUnsupportedConstructsTest#listenersTheEngineRunsPass`). In a process a workflow service
+claims, a listener the model brings on a start event of the process itself is refused too: VanillaBP
+needs that place for the listener through which it hears that the workflow started, the engine runs
+one listener per start event, and serving a listener of the model is not supported, unlike
+`allow-listeners` of the Camunda 8 adapter (`ZenBpmModelledListenerBootTest`,
+`ZenBpmModelledListenerTest`).
 [README: Deployment](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#deployment)
 
 ### GAPS 15: A job names neither its process nor its business key

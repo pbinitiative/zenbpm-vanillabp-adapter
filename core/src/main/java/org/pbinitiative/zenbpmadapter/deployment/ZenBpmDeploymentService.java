@@ -487,7 +487,10 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                 .workflowTaskWiring()
                 .isClaimedByAWorkflowService(workflowModuleId, bpmnProcessId);
         if (firstPreparation) {
-            ZenBpmUnsupportedConstructs.check(workflowModuleId, model, claimed);
+            ZenBpmUnsupportedConstructs.check(workflowModuleId, model, claimed, ZenBpmMarkerTasks.startMarkerJobType(
+                    collaborators
+                            .scoping()
+                            .scopedProcessId(workflowModuleId, bpmnProcessId, adapterId)));
         }
         collaborators
                 .scoping()
