@@ -344,7 +344,10 @@ a new tag, also where only your methods changed, because the adapter writes mark
 the model it deploys (`ZenBpmProcessVersionIT#aTagAnotherVersionCarriesIsRefused`). A model deployed
 again with the tag and the content of an older version gets that older version back, while new
 workflows would start on the newest one, so that start ends naming both versions and the fix
-(`ZenBpmProcessVersionIT#aRolledBackTaggedModelEndsTheStart`).
+(`ZenBpmProcessVersionIT#aRolledBackTaggedModelEndsTheStart`). A version deployed by an adapter build
+which wrote start markers holds its tag against this build, which writes an execution listener
+instead: a model under that tag is refused before the engine sees it, with a message which says so
+and asks for a new tag (`ZenBpmMarkerTagsTest#aTagAMarkerVersionCarriesIsRefused`).
 [README: Versions of a process](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#versions-of-a-process)
 
 ### GAPS 33: The history keeps no state of an element

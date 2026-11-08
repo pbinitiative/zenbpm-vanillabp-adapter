@@ -2231,3 +2231,24 @@ is the operator's part of an upgrade.
 The warning about an engine which runs another commit (`ZenBpmEnvironmentInfo`) stays as it is,
 because it says something else: that the engine is not the tested one, which may still work.
 
+### 72. A tag a version with start markers carries asks for a new tag
+
+The engine refuses a model of other content under a version tag an earlier version of the process
+carries (GAPS 32), and the adapter passes on the engine's reason with "correct the model". Decision
+70 changes what the adapter writes into every claimed model which reports its start: an execution
+listener on the start event instead of a start marker task. So an application which deployed a
+tagged model with an earlier build cannot deploy it again with this one under the same tag, and the
+difference is the adapter's own rewrite, which the application cannot correct.
+
+So before a tagged model without start markers goes to the engine, the deployment lists the
+versions of its process (decision 55's list request, made only for a tagged model) and reads the
+model of the version which carries the tag. Where that model carries a start marker, the deployment
+ends with a message naming the file, the tag and the version, saying that an earlier build wrote
+markers and this one writes listeners, and asking for a new `versionTag`; the workflows of the older
+version keep running and are served (`ZenBpmMarkerTagsTest`). A model the application supplies
+with its markers already in it keeps them and is left to the engine, and so is a tag no version
+carries or one whose version has no markers.
+
+The alternative, keeping start markers for a tag a marker version holds, keeps tagged applications
+booting unchanged, but brings back the two shapes decision 70 rejects.
+

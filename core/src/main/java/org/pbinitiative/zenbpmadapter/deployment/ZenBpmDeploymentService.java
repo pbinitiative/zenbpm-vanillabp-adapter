@@ -739,6 +739,9 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
             }
             final var file = "BPMN file '%s' of workflow module '%s' (process '%s')".formatted(model.filename(),
                     workflowModuleId, bpmnProcessId);
+            ZenBpmMarkerTags.refuseATagAMarkerVersionCarries(factory, workflowModuleId, file, collaborators
+                    .scoping()
+                    .scopedProcessId(workflowModuleId, bpmnProcessId, adapterId), model);
             final var resource = answerTo(file, () -> rest.deployBpmn(ZenBpmModelWriter.bytesOf(model)));
             final var definition = answerTo(file, () -> rest.processDefinition(resource.key()));
             if (!resource.created()) {

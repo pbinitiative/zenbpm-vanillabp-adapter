@@ -198,6 +198,26 @@ public final class ZenBpmModelReader {
     }
 
     /**
+     * The version tag of a model's process, as the engine reads it: the attribute
+     * <code>value</code> of the extension element <code>versionTag</code> of the process, in any
+     * namespace.
+     *
+     * @param model The model
+     * @return The tag, empty where the process names none or a blank one
+     */
+    public static Optional<String> versionTagOf(final ZenBpmBpmnModel model) {
+        final var process = (Element) model
+                .document()
+                .getElementsByTagNameNS(BPMN, "process")
+                .item(0);
+        return extension(process, "versionTag")
+                .map(tag -> tag
+                        .getAttribute("value")
+                        .trim())
+                .filter(tag -> !tag.isEmpty());
+    }
+
+    /**
      * The execution listeners of an element: the elements <code>executionListener</code>, in any
      * namespace, below the <code>executionListeners</code> of its own <code>extensionElements</code>,
      * the place the engine reads them from.
