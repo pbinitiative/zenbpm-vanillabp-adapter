@@ -20,29 +20,27 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
 /**
- * Writes the marker tasks into the model of a process a workflow service claims: a service task
- * the engine hands out as a job, through which the adapter hears that a workflow started or ended.
- * The engine has no execution listeners, so a marker is the only point at which the adapter can act
- * before the workflow goes on or ends, see decision 26 in the repository's DECISIONS.md.
+ * Writes the end markers into the model of a process a workflow service claims: a service task the
+ * engine hands out as a job, through which the adapter hears that a workflow ended. The engine runs
+ * no listener on an end event, so a marker is the only point at which the adapter can act before the
+ * workflow ends, see decision 26 in the repository's DECISIONS.md. The start of a workflow is heard
+ * through an execution listener instead, see {@link ZenBpmStartListeners}; this class still names
+ * the start markers which earlier builds of the adapter wrote, because versions deployed with them
+ * keep running and are served.
  * <p>
- * A start marker follows every start event of the process itself, none, message and timer alike,
- * and takes over the flows which leave it, so nothing of the workflow runs before its job is
- * completed. An end marker goes in front of every end event of the process itself and takes over
- * the flows which lead to it, so the end event is reached only once its job is completed; the end
- * event keeps its definition. An error end event gets none: where nothing catches the error the
- * engine raises an incident there and the workflow does not end, and where an error event
- * sub-process catches it the workflow goes on there, see decision 52 in the repository's
- * DECISIONS.md. The start and end events of embedded and event sub-processes get none: the engine
- * runs those as instances of their own, and a marker there would report such an instance as the
- * workflow.
+ * An end marker goes in front of every end event of the process itself and takes over the flows
+ * which lead to it, so the end event is reached only once its job is completed; the end event keeps
+ * its definition. An error end event gets none: where nothing catches the error the engine raises
+ * an incident there and the workflow does not end, and where an error event sub-process catches it
+ * the workflow goes on there, see decision 52 in the repository's DECISIONS.md. The end events of
+ * embedded and event sub-processes get none: the engine runs those as instances of their own, and a
+ * marker there would report such an instance as the workflow.
  * <p>
- * Every marker is drawn: it gets a shape of 60 by 40 points with its middle on its event's middle.
- * A start marker's left edge is 80 points right of the left edge of its start event, an end
- * marker's right edge 80 points left of the right edge of its end event, and the new flow gets an
- * edge between the two; an edge which left the start event now leaves the marker, and one which led
- * to the end event now leads to the marker. The rest of the diagram is not moved, so a marker may
- * cover an element the modeller put closer than that. A model without a shape for the event gets
- * no shape for its marker either.
+ * Every end marker is drawn: it gets a shape of 60 by 40 points with its middle on its event's
+ * middle and its right edge 80 points left of the right edge of its end event, and the new flow gets
+ * an edge between the two; an edge which led to the end event now leads to the marker. The rest of
+ * the diagram is not moved, so a marker may cover an element the modeller put closer than that. A
+ * model without a shape for the event gets no shape for its marker either.
  * <p>
  * The ids of what is written start with {@value #RESERVED_PREFIX}, and an element of such an id is
  * never written twice, so a model which carries its markers already is left as it is. Why the
@@ -57,14 +55,16 @@ public final class ZenBpmMarkerTasks {
     public static final String RESERVED_PREFIX = "vanillabp__";
 
     /**
-     * The name a start marker goes by where the configuration resolves a value of a task for it,
-     * such as its <code>job-timeout</code>, and in the messages about its job.
+     * The name the start report goes by where the configuration resolves a value of a task for it,
+     * such as its <code>job-timeout</code>, and in the messages about its job: the start listener,
+     * and the start marker of a version deployed by an earlier build.
      */
     public static final String START_MARKER_TASK = RESERVED_PREFIX
             + "started";
 
     /**
-     * The start of the id of a start marker, which the id of its start event follows.
+     * The start of the id of a start marker, which the id of its start event follows, and of the
+     * job type of the start report.
      */
     public static final String STARTED = RESERVED_PREFIX
             + "started__";
@@ -98,9 +98,9 @@ public final class ZenBpmMarkerTasks {
     }
 
     /**
-     * The job type of the start markers of a process: one per process, and the same whatever the
-     * name-clash-avoidance mode, because the id of the process is part of it, so no other process
-     * on the engine shares it.
+     * The job type of the start report of a process, the start listener and the start marker of an
+     * older version alike: one per process, and the same whatever the name-clash-avoidance mode,
+     * because the id of the process is part of it, so no other process on the engine shares it.
      *
      * @param scopedBpmnProcessId The id under which the engine holds the process
      * @return The job type
@@ -144,26 +144,6 @@ public final class ZenBpmMarkerTasks {
             return Optional.empty();
         }
         return Optional.of(elementId.substring(ENDED.length()));
-    }
-
-    /**
-     * Writes a start marker behind every start event of the process itself.
-     *
-     * @param model The model of the process's file
-     * @param jobType The job type of the markers, see {@link #startMarkerJobType(String)}
-     */
-    public static void insertStartMarkers(
-        final ZenBpmBpmnModel model,
-        final String jobType
-    ) {
-        final var elements = ZenBpmInputMappings.elementsById(model.document());
-        for (final var startEvent : model.startEvents()) {
-            final var markerId = STARTED + startEvent.elementId();
-            if (elements.containsKey(markerId)) {
-                continue;
-            }
-            insertBehind(elements.get(startEvent.elementId()), markerId, "VanillaBP: workflow started", jobType);
-        }
     }
 
     /**
@@ -285,85 +265,6 @@ public final class ZenBpmMarkerTasks {
                     .ifPresent(last -> {
                         last.setAttribute("x", text(markerX));
                         last.setAttribute("y", text(middle));
-                    });
-        }
-    }
-
-    // the marker takes over the flows leaving the event, those the engine follows (the event's
-    // outgoing) and those a reader of sourceRef sees, and one new flow leads from the event to it
-    private static void insertBehind(
-        final Element event,
-        final String markerId,
-        final String name,
-        final String jobType
-    ) {
-        final var document = event.getOwnerDocument();
-        final var container = (Element) event.getParentNode();
-        final var eventId = event.getAttribute("id");
-        final var flowId = "%s__flow".formatted(markerId);
-        final var marker = bpmnElement(event, "serviceTask");
-        marker.setAttribute("id", markerId);
-        marker.setAttribute("name", name);
-        ZenBpmInputMappings
-                .addExtension(marker, "taskDefinition")
-                .setAttribute("type", jobType);
-        marker.appendChild(reference(event, "incoming", flowId));
-        final var leavingFlows = new LinkedHashSet<String>();
-        for (final var outgoing : bpmnChildren(event, "outgoing")) {
-            leavingFlows.add(outgoing
-                    .getTextContent()
-                    .trim());
-            marker.appendChild(outgoing);
-        }
-        for (final var flow : bpmnChildren(container, "sequenceFlow")) {
-            if (eventId.equals(flow.getAttribute("sourceRef"))) {
-                flow.setAttribute("sourceRef", markerId);
-                leavingFlows.add(flow.getAttribute("id"));
-            }
-        }
-        event.insertBefore(reference(event, "outgoing", flowId), firstChildBehindTheReferences(event));
-        final var flow = bpmnElement(event, "sequenceFlow");
-        flow.setAttribute("id", flowId);
-        flow.setAttribute("sourceRef", eventId);
-        flow.setAttribute("targetRef", markerId);
-        container.insertBefore(marker, event.getNextSibling());
-        container.insertBefore(flow, marker.getNextSibling());
-        draw(document, eventId, markerId, flowId, leavingFlows);
-    }
-
-    private static void draw(
-        final Document document,
-        final String eventId,
-        final String markerId,
-        final String flowId,
-        final Set<String> leavingFlows
-    ) {
-        final var eventShape = diagramElementOf(document, "BPMNShape", eventId);
-        if (eventShape.isEmpty()) {
-            return;
-        }
-        final var eventBounds = firstChild(eventShape.get(), DC, "Bounds");
-        if (eventBounds.isEmpty()) {
-            return;
-        }
-        final var bounds = eventBounds.get();
-        final var middle = number(bounds, "y") + (number(bounds, "height") / 2);
-        final var markerX = number(bounds, "x") + MARKER_OFFSET;
-        final var plane = shapeOf(document, eventShape.get(), bounds, markerId, markerX, middle);
-        final var edge = document.createElementNS(BPMNDI, qualified(eventShape
-                .get()
-                .getPrefix(), "BPMNEdge"));
-        edge.setAttribute("id", "%s_di".formatted(flowId));
-        edge.setAttribute("bpmnElement", flowId);
-        edge.appendChild(waypoint(document, number(bounds, "x") + number(bounds, "width"), middle));
-        edge.appendChild(waypoint(document, markerX, middle));
-        plane.appendChild(edge);
-        for (final var leaving : leavingFlows) {
-            diagramElementOf(document, "BPMNEdge", leaving)
-                    .flatMap(leavingEdge -> firstChild(leavingEdge, DI, "waypoint"))
-                    .ifPresent(first -> {
-                        first.setAttribute("x", text(markerX + MARKER_WIDTH));
-                        first.setAttribute("y", text(middle));
                     });
         }
     }

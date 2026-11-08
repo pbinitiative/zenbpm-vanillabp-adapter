@@ -15,15 +15,15 @@ here repeats it where it helps; nothing here promises when.
 ### GAPS 1: A workflow the engine started carries no business key
 
 A workflow a timer started, one a message started, and one somebody started past VanillaBP without a
-business key are found again only through the instance key their start marker recorded in the
+business key are found again only through the instance key their start report recorded in the
 application's start row, for as long as that row lives (`vanillabp.delivery.workflow-start-retention`,
 `P30D` by default, `0` keeps it for good, or
 `vanillabp.delivery.keep-workflow-start-while-aggregate-exists`)
 (`ZenBpmLifecycleIT#aWorkflowStartedPastVanillaBpGetsAnAggregate`,
 `ZenBpmMessageIT#aMessageStartedWorkflowIsFoundThroughItsStartRow`). The row does not cover an
 application without a delivery log, the moments between publishing a start message and the commit of
-its marker's report, in which only the node which published knows the workflow, and a start sent
-again after its answer was lost before the marker wrote the row, which publishes once more and may
+its start report, in which only the node which published knows the workflow, and a start sent
+again after its answer was lost before the start report wrote the row, which publishes once more and may
 start a second workflow. Nor does it cover a workflow which ended: VanillaBP is then told that the
 engine does not know it, which the contract does not allow
 (`ZenBpmWorkflowProbesTest#whateverElseTheKeyLeadsToFallsThroughToTheSearch`), and the viewer
@@ -92,28 +92,31 @@ which costs one update per instance from the task's up to its workflow's
 Nothing is asked of you.
 [README: Task processing](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#task-processing)
 
-### GAPS 8: No listeners and no event stream
+### GAPS 8: No end listener and no event stream
 
-Nothing in the engine tells a client that a workflow started or ended, so the adapter writes markers
-into the model it deploys and serves their jobs: a start marker behind every start event of the
-top-level process which starts a workflow of its own, and, where your application listens to the
-end of a workflow, an end marker in front of every none, message and terminate end event of the
-top-level process (`ZenBpmLifecycleIT#theEndOfAWorkflowIsReportedWithItsEndEvent`,
+The engine runs one execution listener, an `end` listener on a start event of the process itself,
+and nothing tells a client that a workflow ended. So the adapter writes a start listener on every
+start event of the top-level process which starts a workflow of its own, and serves its job before
+the workflow goes on (`ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`). A version an
+earlier build deployed carries a start marker task behind the start event instead, which is served
+alike (`ZenBpmLifecycleIT#aStartAtTheMarkerOfAnOlderVersionGetsAnAggregate`). Where your
+application listens to the end of a workflow, the adapter writes an end marker in front of every
+none, message and terminate end event of the top-level process (`ZenBpmLifecycleIT#theEndOfAWorkflowIsReportedWithItsEndEvent`,
 [decision 52](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/DECISIONS.md#52-the-end-marker-reports-an-end-only-where-nothing-else-of-the-workflow-runs-and-no-error-end-event-gets-one)). A
-workflow of a version deployed before the markers existed reports neither, a workflow which ends in an
+workflow of a version deployed before the markers existed reports no end, a workflow which ends in an
 interrupting event sub-process or in an error event sub-process reports no end, an error end event
 which nothing catches raises an incident instead of ending the workflow, as on Camunda 8
 (`ZenBpmMarkerTasksIT#anUncaughtErrorEndEventRaisesAnIncident`), a message end event's own task runs
 after `@WorkflowEnded`, because its marker stands in front of it
 (`ZenBpmMarkerTasksTest#aMessageEndEventGetsItsMarkerInFront`), and two branches which end at the
 same moment may each report the end (`ZenBpmWorkflowEndedHandlerTest#branchesWhichEndAtOnceReportTheEnd`).
-The start marker of a workflow the engine started builds its aggregate through your
+The start report of a workflow the engine started builds its aggregate through your
 `@WorkflowStartedByBpms` method and then writes the aggregate's id into the instance, so a second
-delivery of the marker finds it and builds nothing (`ZenBpmBpmsInitiatedStartHandlerTest#aRedeliveryFindsTheNameWrittenBefore`).
+delivery of the report finds it and builds nothing (`ZenBpmBpmsInitiatedStartHandlerTest#aRedeliveryFindsTheNameWrittenBefore`).
 Where the application stops between the commit of the aggregate and that write, the next delivery
 builds a second aggregate, unless your method gives the aggregate an id which follows from the
 workflow; Camunda 8 has the same window.
-Listener jobs, or an end event which creates a job, would close the gap.
+An `end` listener on the process element, or an end event which creates a job, would close the gap.
 [README: The end of a workflow](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#the-end-of-a-workflow)
 
 ### GAPS 9: A cancelled workflow tells nobody
@@ -214,7 +217,7 @@ sends a start again, the adapter counts only the workflows created from the mome
 planned (`ZenBpmProbesIT#theRedispatchProbeCountsFromThePlannedMoment`); a workflow may stay
 invisible to that question for `workflow-visibility-timeout`, and a start sent again after its
 answer was lost may still start a second workflow. A start by a message sent again is found only
-where its marker already ran or under `message-start-lookup: scan` (GAPS 1). A business key the
+where its start report already ran or under `message-start-lookup: scan` (GAPS 1). A business key the
 engine keeps unique would close the gap.
 [README: The probes](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#the-probes)
 
@@ -340,14 +343,15 @@ which starts later reads the pushed value only through such a mapping.
 ### GAPS 32: A version tag names one version
 
 The engine refuses a changed model under a tag an earlier version carries, so give every changed model
-a new tag, also where only your methods changed, because the adapter writes markers and mappings into
-the model it deploys (`ZenBpmProcessVersionIT#aTagAnotherVersionCarriesIsRefused`). A model deployed
+a new tag, also where only your methods changed, because the adapter writes listeners, markers and
+mappings into the model it deploys (`ZenBpmProcessVersionIT#aTagAnotherVersionCarriesIsRefused`). A model deployed
 again with the tag and the content of an older version gets that older version back, while new
 workflows would start on the newest one, so that start ends naming both versions and the fix
 (`ZenBpmProcessVersionIT#aRolledBackTaggedModelEndsTheStart`). A version deployed by an adapter build
 which wrote start markers holds its tag against this build, which writes an execution listener
 instead: a model under that tag is refused before the engine sees it, with a message which says so
-and asks for a new tag (`ZenBpmMarkerTagsTest#aTagAMarkerVersionCarriesIsRefused`).
+and asks for a new tag (`ZenBpmMarkerTagsTest#aTagAMarkerVersionCarriesIsRefused`,
+`ZenBpmProcessVersionIT#aTagAMarkerVersionCarriesAsksForANewTag`).
 [README: Versions of a process](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#versions-of-a-process)
 
 ### GAPS 33: The history keeps no state of an element

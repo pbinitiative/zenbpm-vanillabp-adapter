@@ -516,6 +516,10 @@ nothing about the end of a workflow.
 decision 52: an error end event gets none, and an end event reports the end of the workflow only
 where nothing else of it runs.*
 
+*"Marker service tasks after every start event" is superseded in part by decision 70: the start of a
+workflow is reported by an `end` execution listener on the start event. The end markers, the cost
+per start and the rest of this entry stand.*
+
 ### 27. A failed handler is failed at the engine, with retries and backoff
 
 Since the engine counts retries and waits a backoff (engine commit `bc3384b3`, contained in the
@@ -1060,6 +1064,10 @@ event leaves the marker. Nothing else of the diagram is moved, so a marker may c
 modeller put closer than that; the plan's architecture had the shape copied from its neighbour,
 which would cover the neighbour whole. A model without a shape for the start event gets none for
 its marker.
+
+*Superseded in part by decision 70: no start marker is written any more. The start reports are
+still written while wiring, under the job type which names the process; what this entry says about
+the marker's ids, flows and shape stays true for the versions deployed before.*
 
 ### 45. A process called on an aggregate of its own is started without the caller's name
 
@@ -2159,6 +2167,41 @@ partitions of `GET /system/status` any more, so the client no longer decodes the
 This supersedes decision 32, which read the partitions after every `502` for a job, because the
 engine at the earlier pin answered `502` for a key of a partition it does not have.
 
+### 70. The start of a workflow is reported by an execution listener on its start event
+
+The engine runs an `end` execution listener on a start event directly under the process, in the
+XML shape of Camunda 8: it creates a job when a token reaches the start event, and the token leaves
+the start event only once the job is completed. That is what the start marker of decision 26 was
+for, without an element in the model. So a claimed process which starts a workflow of its own gets
+`<zenbpm:executionListener eventType="end" type="vanillabp__started__<scoped process id>"/>` in the
+`executionListeners` of each start event of the process itself, written while wiring as decision 44
+writes the markers, and nothing else: no element, no flow and no shape
+(`ZenBpmStartListenersTest`, `ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`).
+
+The job type is the one of the start markers, so routing, the subscription, and the `job-timeout`
+and `retry-backoff` name `vanillabp__started` stay as they were, and the jobs of the start markers
+of versions deployed before are served by the same subscription
+(`ZenBpmLifecycleIT#aStartAtTheMarkerOfAnOlderVersionGetsAnAggregate`). Every place which asks
+whether a model reports its start asks `ZenBpmStartReports`, which knows both shapes. The handler
+takes the start event from the job's element, which for a listener is the start event itself. The
+engine ignores the variables a listener job is completed with, so the name of the workflow is still
+written with `PATCH` before the completion (decision 46). A start event which a start marker
+follows gets no listener, and one which carries the listener gets no second, so a model wired twice
+is written once.
+
+Decisions 25, 28, 45, 46, 47 and 48 name "the marker" as the mechanism of a start. Each of them reads
+"the start report" from now on and holds unchanged otherwise: the engine stops at the listener's job
+as it stopped at the marker's, so a start message is still answered `201` before anything behind
+the start event runs, and the start row still records the instance key of a message-started
+workflow (`ZenBpmMessageIT`). While its start is reported, the start event of a workflow reads active
+in the history and in zenbpm-ui, and an incident of the report stands on the start event
+(`ZenBpmTaskProcessingIT#aWorkflowStartedUnderTheNameOfAStrangerEndsInAnIncidentAtItsStartEvent`).
+
+Keeping the markers behind a key was considered and rejected: two shapes of the model would double
+every test of the start. A model which brings a listener of its own on such a start event is refused,
+because the engine runs one listener per start event (`ZenBpmUnsupportedConstructs`), and an engine
+without the listener is refused before anything is deployed (decision 71).
+
 ### 71. On Spring Boot the adapter itself makes a section written as `{}` keep its keys
 
 A YAML file may write a section of the `vanillabp` tree as `{}`, `vanillabp.adapters.zenbpm: {}` for
@@ -2251,4 +2294,3 @@ carries or one whose version has no markers.
 
 The alternative, keeping start markers for a tag a marker version holds, keeps tagged applications
 booting unchanged, but brings back the two shapes decision 70 rejects.
-

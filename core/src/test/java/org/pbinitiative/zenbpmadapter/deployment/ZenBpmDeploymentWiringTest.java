@@ -645,8 +645,8 @@ class ZenBpmDeploymentWiringTest {
     }
 
     @Test
-    @DisplayName("A claimed process which starts a workflow of its own, and whose end the application listens to, gets a start marker behind every start event of its own and an end marker in front of every end event of its own, each kind under one job type, subscribed with the job-timeout resolved for the marker")
-    void aProcessWhoseStartAndEndAreHeardGetsItsMarkers() {
+    @DisplayName("A claimed process which starts a workflow of its own, and whose end the application listens to, gets a start listener on every start event of its own and an end marker in front of every end event of its own, each kind under one job type, subscribed with the job-timeout resolved for it")
+    void aProcessWhoseStartAndEndAreHeardGetsItsListenersAndMarkers() {
         final var starts = TestStarts
                 .everyProcessStartingAWorkflow()
                 .listeningToTheEndOf("Orders");
@@ -664,14 +664,16 @@ class ZenBpmDeploymentWiringTest {
         final var context = wire(deploymentService, "wiring.bpmn", fixture("wiring.bpmn"), "Orders");
 
         assertAll(
-                () -> assertEquals(List.of("vanillabp__started__Start", "vanillabp__started__Start__flow",
-                        "vanillabp__started__Placed", "vanillabp__started__Placed__flow",
-                        "vanillabp__started__EveryNight", "vanillabp__started__EveryNight__flow",
-                        "vanillabp__ended__Done", "vanillabp__ended__Done__flow"), idsWritten(context)),
+                () -> assertEquals(List.of("vanillabp__ended__Done", "vanillabp__ended__Done__flow"), idsWritten(
+                        context)),
+                () -> assertEquals(List.of("Start end vanillabp__started__shop__Orders",
+                        "Placed end vanillabp__started__shop__Orders",
+                        "EveryNight end vanillabp__started__shop__Orders"),
+                        startListenersWritten(context)),
                 () -> assertEquals(Optional.of("vanillabp__started__shop__Orders"), context
                         .wiredProcesses()
                         .get("Orders")
-                        .startMarkerJobType()),
+                        .startReportJobType()),
                 () -> assertEquals("vanillabp__ended__shop__Orders", context
                         .wiredProcesses()
                         .get("Orders")
@@ -685,7 +687,7 @@ class ZenBpmDeploymentWiringTest {
     }
 
     @Test
-    @DisplayName("A called process, whose end the platform does not report although the application listens to the end of its workflows, and a process nobody claims, get no marker; the called process subscribes no start marker, and its end markers' type only for the markers a version of it may carry from before")
+    @DisplayName("A called process, whose end the platform does not report although the application listens to the end of its workflows, and a process nobody claims, get no marker and no listener; the called process subscribes no start report, and its end markers' type only for the markers a version of it may carry from before")
     void aCalledProcessAndOneNobodyClaimsGetNoMarker() {
         final var starts = TestStarts
                 .everyProcessStartingAWorkflow()
@@ -707,10 +709,11 @@ class ZenBpmDeploymentWiringTest {
 
         assertAll(
                 () -> assertEquals(List.of(), idsWritten(called)),
+                () -> assertEquals(List.of(), startListenersWritten(called)),
                 () -> assertEquals(Optional.empty(), called
                         .wiredProcesses()
                         .get("Orders")
-                        .startMarkerJobType()),
+                        .startReportJobType()),
                 () -> assertEquals("vanillabp__ended__Orders", called
                         .wiredProcesses()
                         .get("Orders")
@@ -723,7 +726,8 @@ class ZenBpmDeploymentWiringTest {
                         .stream()
                         .filter(jobType -> jobType.startsWith(ZenBpmMarkerTasks.RESERVED_PREFIX))
                         .toList()),
-                () -> assertEquals(List.of(), idsWritten(nobodys)));
+                () -> assertEquals(List.of(), idsWritten(nobodys)),
+                () -> assertEquals(List.of(), startListenersWritten(nobodys)));
     }
 
     @Test
@@ -776,6 +780,27 @@ class ZenBpmDeploymentWiringTest {
         final var context = deploymentService.prepareBpmn(workflowModuleId, null, filename, bpmnProcessId, model);
         deploymentService.wireBpmn(workflowModuleId, filename, bpmnProcessId, model, context);
         return context;
+    }
+
+    // every execution listener of the model, as the start event it stands on, its event type and its
+    // job type
+    private static List<String> startListenersWritten(final ZenBpmProcessingContext context) {
+        final var written = new ArrayList<String>();
+        final var listeners = context
+                .bpmnFiles()
+                .get("wiring.bpmn")
+                .document()
+                .getElementsByTagNameNS("*", "executionListener");
+        for (var index = 0; index < listeners.getLength(); ++index) {
+            final var listener = (Element) listeners.item(index);
+            final var startEvent = (Element) listener
+                    .getParentNode()
+                    .getParentNode()
+                    .getParentNode();
+            written.add("%s %s %s".formatted(startEvent.getAttribute("id"), listener.getAttribute("eventType"),
+                    listener.getAttribute("type")));
+        }
+        return written;
     }
 
     private static List<String> idsWritten(final ZenBpmProcessingContext context) {

@@ -9,12 +9,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Stream;
+
+import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,6 +28,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmClientRegistry;
 import org.pbinitiative.zenbpmadapter.client.api.CreateInstanceRequest;
 import org.pbinitiative.zenbpmadapter.client.api.JobFilter;
+import org.pbinitiative.zenbpmadapter.client.api.JobRef;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmMarkerTasks;
 import org.pbinitiative.zenbpmadapter.springboot.it.deploy.DeployItApplication;
 import org.pbinitiative.zenbpmadapter.test.EngineUnderTest;
 import org.springframework.boot.WebApplicationType;
@@ -29,6 +37,8 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
 
 import io.vanillabp.integration.test.utils.CapturedOutput;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
@@ -48,6 +58,10 @@ class ZenBpmDeploymentIT {
     private static final String VERSION_1 = "classpath*:deploy-it/v1";
 
     private static final String VERSION_2 = "classpath*:deploy-it/v2";
+
+    private static final String BPMN = "http://www.omg.org/spec/BPMN/20100524/MODEL";
+
+    private static final String BPMNDI = "http://www.omg.org/spec/BPMN/20100524/DI";
 
     /**
      * How long a job may take to arrive over the job stream. The engine hands it out in
@@ -144,11 +158,31 @@ class ZenBpmDeploymentIT {
     }
 
     @Test
-    @DisplayName("A model with markers deploys: the engine holds the claimed process with a start marker behind its start event, and its first job of a new instance is the marker's")
-    void aModelWithMarkersDeploys() {
-        final String bpmnData;
-        final String firstJobType;
-        try (var context = run(VERSION_1)) {
+    @DisplayName("A fresh model deploys with its start listener: the engine holds the claimed process without any start-marker element or shape, with the flows and the diagram as drawn and one end listener of the start type on its start event, and the first job of a new instance is the start report on the start event")
+    void aFreshModelDeploysWithItsStartListener() throws Exception {
+        final var deployed = deployedAndFirstJobOf(VERSION_1);
+        final var bpmn = parsed(deployed.bpmnData());
+
+        assertAll(
+                () -> assertEquals(List.of(), idsStartingWith(bpmn, ZenBpmMarkerTasks.STARTED), deployed::bpmnData),
+                () -> assertEquals(List.of("Start_di", "Ship_di", "Done_di", "Flow_1_di", "Flow_2_di"), shapesAndEdges(
+                        bpmn), deployed::bpmnData),
+                () -> assertEquals(List.of("Flow_1 Start Ship", "Flow_2 Ship Done"), sequenceFlows(bpmn),
+                        deployed::bpmnData),
+                () -> assertEquals(List.of("Start end vanillabp__started__deploy-it__DeployIt"), listeners(bpmn),
+                        deployed::bpmnData),
+                () -> assertEquals("vanillabp__started__deploy-it__DeployIt", deployed
+                        .firstJob()
+                        .type()),
+                () -> assertEquals("Start", deployed
+                        .firstJob()
+                        .elementId()));
+    }
+
+    // boots with the models of a location, and reads back the model the engine holds of DeployIt
+    // and the first job of an instance started on it
+    private static Deployed deployedAndFirstJobOf(final String resourcesLocation) {
+        try (var context = run(resourcesLocation)) {
             final var rest = context
                     .getBean(ZenBpmClientRegistry.class)
                     .getFactory("zenbpm")
@@ -156,7 +190,7 @@ class ZenBpmDeploymentIT {
             final var definition = rest
                     .processDefinitions("deploy-it__DeployIt", true)
                     .getFirst();
-            bpmnData = rest
+            final var bpmnData = rest
                     .processDefinition(definition.key())
                     .bpmnData();
             final var started = rest.createInstance(CreateInstanceRequest.latestVersionOf("deploy-it__DeployIt"));
@@ -180,16 +214,69 @@ class ZenBpmDeploymentIT {
                                 .withProcessInstanceKey(started.key()))
                         .items();
             }
-            firstJobType = jobs
-                    .getFirst()
-                    .type();
+            return new Deployed(bpmnData, jobs.getFirst());
         }
+    }
 
-        assertAll(
-                () -> assertTrue(bpmnData.contains("id=\"vanillabp__started__Start\""), bpmnData),
-                () -> assertTrue(bpmnData.contains("type=\"vanillabp__started__deploy-it__DeployIt\""), bpmnData),
-                () -> assertTrue(bpmnData.contains("bpmnElement=\"vanillabp__started__Start\""), bpmnData),
-                () -> assertEquals("vanillabp__started__deploy-it__DeployIt", firstJobType));
+    private static Document parsed(final String bpmn) throws Exception {
+        final var factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        return factory
+                .newDocumentBuilder()
+                .parse(new ByteArrayInputStream(bpmn.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    // the id of every element, BPMN and diagram alike, which starts with the prefix; a listener's
+    // type starts with it on purpose, so the ids are read, not the text
+    private static List<String> idsStartingWith(
+        final Document bpmn,
+        final String prefix
+    ) {
+        return elements(bpmn, "*", "*")
+                .stream()
+                .map(element -> element.getAttribute("id"))
+                .filter(id -> id.startsWith(prefix))
+                .toList();
+    }
+
+    private static List<String> shapesAndEdges(final Document bpmn) {
+        return Stream
+                .concat(elements(bpmn, BPMNDI, "BPMNShape").stream(), elements(bpmn, BPMNDI, "BPMNEdge").stream())
+                .map(element -> element.getAttribute("id"))
+                .toList();
+    }
+
+    private static List<String> sequenceFlows(final Document bpmn) {
+        return elements(bpmn, BPMN, "sequenceFlow")
+                .stream()
+                .map(flow -> "%s %s %s".formatted(flow.getAttribute("id"), flow.getAttribute("sourceRef"), flow
+                        .getAttribute("targetRef")))
+                .toList();
+    }
+
+    // every execution listener, as the element it stands on, its event type and its type
+    private static List<String> listeners(final Document bpmn) {
+        return elements(bpmn, "*", "executionListener")
+                .stream()
+                .map(listener -> "%s %s %s".formatted(((Element) listener
+                        .getParentNode()
+                        .getParentNode()
+                        .getParentNode()).getAttribute("id"), listener.getAttribute("eventType"), listener
+                                .getAttribute("type")))
+                .toList();
+    }
+
+    private static List<Element> elements(
+        final Document bpmn,
+        final String namespace,
+        final String localName
+    ) {
+        final var found = new ArrayList<Element>();
+        final var nodes = bpmn.getElementsByTagNameNS(namespace, localName);
+        for (var index = 0; index < nodes.getLength(); index++) {
+            found.add((Element) nodes.item(index));
+        }
+        return found;
     }
 
     private static Optional<Integer> versionOfDeployIt(final ConfigurableApplicationContext context) {
@@ -213,6 +300,13 @@ class ZenBpmDeploymentIT {
                                 "vanillabp.outbox.housekeeping.zone=UTC")
                         .map("--%s"::formatted)
                         .toArray(String[]::new));
+    }
+
+
+    private record Deployed(
+        String bpmnData,
+        JobRef firstJob
+    ) {
     }
 
 }

@@ -95,7 +95,7 @@ class ZenBpmMarkerTagsTest {
     }
 
     @Test
-    @DisplayName("A model without a tag, and one which carries its markers, pass without a request")
+    @DisplayName("A model without a tag, one with a blank tag, and one which carries its markers, pass without a request")
     void anUntaggedOrMarkedModelAsksNothing() {
         try (var factory = factory()) {
             assertAll(
@@ -103,6 +103,8 @@ class ZenBpmMarkerTagsTest {
                             FILE, "Order", model(order(null, false)))),
                     () -> assertDoesNotThrow(() -> ZenBpmMarkerTags.refuseATagAMarkerVersionCarries(factory, "shop",
                             FILE, "Order", model(order("release-1", true)))),
+                    () -> assertDoesNotThrow(() -> ZenBpmMarkerTags.refuseATagAMarkerVersionCarries(factory, "shop",
+                            FILE, "Order", model(order(" ", false)))),
                     () -> assertTrue(engine
                             .requests()
                             .isEmpty(),

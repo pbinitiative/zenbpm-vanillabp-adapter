@@ -45,6 +45,7 @@ import org.pbinitiative.zenbpmadapter.model.ZenBpmModelReader;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmModelWriter;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmMultiInstanceItems;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmScoping;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmStartListeners;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmTaskParameters;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmUnsupportedConstructs;
 import org.pbinitiative.zenbpmadapter.observability.ZenBpmMetrics;
@@ -632,7 +633,7 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                 });
         final var scopedProcessId = scoping.scopedProcessId(workflowModuleId, bpmnProcessId, adapterId);
         final var reportsItsStart = reportsItsStart(workflowModuleId, bpmnProcessId);
-        final Map<String, BpmsStartTrigger.Kind> startMarkers = reportsItsStart ? writeTheStartMarkers(
+        final Map<String, BpmsStartTrigger.Kind> startReports = reportsItsStart ? writeTheStartReports(
                 workflowModuleId, bpmnProcessId, scopedProcessId, model, context) : Map.of();
         final var reportsItsEnd = reportsItsEnd(workflowModuleId, bpmnProcessId);
         final Map<String, ZenBpmMarkerTasks.Ending> endMarkers = reportsItsEnd ? writeTheEndMarkers(model,
@@ -640,7 +641,7 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
         recordTheJobTimeoutOfTheEndMarkers(workflowModuleId, bpmnProcessId, ZenBpmMarkerTasks.endMarkerJobType(
                 scopedProcessId), context);
         context.recordWiring(
-                new WiredProcess(bpmnProcessId, scopedProcessId, jobTypes, reportsItsStart, reportsItsEnd, startMarkers, endMarkers, userTasksNotifiedOf(
+                new WiredProcess(bpmnProcessId, scopedProcessId, jobTypes, reportsItsStart, reportsItsEnd, startReports, endMarkers, userTasksNotifiedOf(
                         workflowModuleId, bpmnProcessId, model)));
         recordServed(workflowModuleId, bpmnProcessId, scopedProcessId);
         log.info(
@@ -1036,7 +1037,7 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
         if (declared
                 .jobTypes()
                 .isEmpty() && declared
-                        .startMarkers()
+                        .startReports()
                         .isEmpty() && declared
                                 .endMarkers()
                                 .isEmpty() && declared
@@ -1064,13 +1065,13 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                 new WiredProcess(bpmnProcessId, declared.scopedBpmnProcessId(), new LinkedHashSet<>(declared
                         .jobTypes()
                         .values()), reportsItsStart(workflowModuleId, bpmnProcessId), reportsItsEnd(workflowModuleId,
-                                bpmnProcessId), declared.startMarkers(), declared.endMarkers(), declared
+                                bpmnProcessId), declared.startReports(), declared.endMarkers(), declared
                                         .userTaskTypes()));
     }
 
-    // see decision 44 in the repository's DECISIONS.md: asked once the wiring of the process was
-    // validated, because only then does the core know whether another process calls it
-    private Map<String, BpmsStartTrigger.Kind> writeTheStartMarkers(
+    // see decisions 44 and 70 in the repository's DECISIONS.md: asked once the wiring of the
+    // process was validated, because only then does the core know whether another process calls it
+    private Map<String, BpmsStartTrigger.Kind> writeTheStartReports(
         final String workflowModuleId,
         final String bpmnProcessId,
         final String scopedProcessId,
@@ -1078,7 +1079,7 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
         final ZenBpmProcessingContext context
     ) {
         final var jobType = ZenBpmMarkerTasks.startMarkerJobType(scopedProcessId);
-        ZenBpmMarkerTasks.insertStartMarkers(model, jobType);
+        ZenBpmStartListeners.write(model, jobType);
         if (!model
                 .messageStarts()
                 .isEmpty()) {
@@ -1087,11 +1088,11 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                     .resolveWorkflowAggregateIdName(workflowModuleId, bpmnProcessId));
         }
         recordTheJobTimeoutOfTheStartMarkers(workflowModuleId, bpmnProcessId, jobType, context);
-        final var startMarkers = new LinkedHashMap<String, BpmsStartTrigger.Kind>();
+        final var startReports = new LinkedHashMap<String, BpmsStartTrigger.Kind>();
         model
                 .startEvents()
-                .forEach(startEvent -> startMarkers.put(startEvent.elementId(), startEvent.kind()));
-        return startMarkers;
+                .forEach(startEvent -> startReports.put(startEvent.elementId(), startEvent.kind()));
+        return startReports;
     }
 
     // see decision 52 in the repository's DECISIONS.md: asked once the wiring of the process was

@@ -380,6 +380,31 @@ class ZenBpmDeclaredProcessWorkersTest {
     }
 
     @Test
+    @DisplayName("The start listeners of a held model are served as its start markers would be, because both report under one job type")
+    void theStartListenersOfAHeldModelAreServed() throws Exception {
+        final var held = "shop__%s".formatted(DECLARED);
+        theEngineHolds(held, modelWithStartListeners(held));
+        final var deploymentService = deploymentService(NameClashAvoidance.USE_PREFIX, TestWiring
+                .claiming("Orders")
+                .servedElsewhere("Notify")
+                .declaringWithoutAModel(DECLARED));
+        final var context = wired(deploymentService);
+
+        deploymentService.startWorkflowProcessing("shop", context);
+
+        final var subscribed = stream
+                .call(0)
+                .subscriptions(5);
+        assertAll(
+                () -> assertEquals(Map.of("Placed", BpmsStartTrigger.Kind.NONE), context
+                        .wiredProcesses()
+                        .get(DECLARED)
+                        .startReports()),
+                () -> assertTrue(jobTypesOf(subscribed).contains("vanillabp__started__shop__OrdersBeforeTheRename"),
+                        () -> jobTypesOf(subscribed).toString()));
+    }
+
+    @Test
     @DisplayName("The start markers of a held model are served where every method serving the declared id is wired by element id, because a start marker needs no task definition")
     void theStartMarkersOfAnIdWiredByElementIdAreServed() throws Exception {
         final var held = "shop__%s".formatted(DECLARED);
@@ -399,7 +424,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                 () -> assertEquals(Map.of("Placed", BpmsStartTrigger.Kind.NONE), context
                         .wiredProcesses()
                         .get(DECLARED)
-                        .startMarkers()),
+                        .startReports()),
                 () -> assertEquals(Set.of(), context
                         .wiredProcesses()
                         .get(DECLARED)
@@ -457,7 +482,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                 () -> assertEquals(Map.of(), context
                         .wiredProcesses()
                         .get(DECLARED)
-                        .startMarkers()),
+                        .startReports()),
                 () -> assertTrue(stream
                         .call(0)
                         .subscriptions(4)
@@ -659,7 +684,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                 () -> assertEquals(Map.of("Placed", BpmsStartTrigger.Kind.NONE), context
                         .wiredProcesses()
                         .get(DECLARED)
-                        .startMarkers()),
+                        .startReports()),
                 () -> assertTrue(jobTypesOf(subscribed).contains("vanillabp__started__shop__OrdersBeforeTheRename"),
                         () -> jobTypesOf(subscribed).toString()));
     }
@@ -754,7 +779,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                 () -> assertEquals(Set.of("Placed"), context
                         .wiredProcesses()
                         .get(DECLARED)
-                        .startMarkers()
+                        .startReports()
                         .keySet()),
                 () -> assertEquals(Map.of(), context
                         .wiredProcesses()
@@ -1062,6 +1087,30 @@ class ZenBpmDeclaredProcessWorkersTest {
                     <bpmn:serviceTask id="vanillabp__started__Placed">
                       <bpmn:extensionElements><zenbpm:taskDefinition type="vanillabp__started__%s" /></bpmn:extensionElements>
                     </bpmn:serviceTask>
+                    <bpmn:serviceTask id="Work">
+                      <bpmn:extensionElements><zenbpm:taskDefinition type="shop__%s__charge" /></bpmn:extensionElements>
+                    </bpmn:serviceTask>
+                  </bpmn:process>
+                </bpmn:definitions>
+                """
+                .formatted(held, held, DECLARED);
+    }
+
+    // a version of the process held under the declared id which this build of the adapter gave a
+    // start listener on its start event
+    private static String modelWithStartListeners(final String held) {
+        return """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                    xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="held" targetNamespace="test">
+                  <bpmn:process id="%s" isExecutable="true">
+                    <bpmn:startEvent id="Placed">
+                      <bpmn:extensionElements>
+                        <zenbpm:executionListeners>
+                          <zenbpm:executionListener eventType="end" type="vanillabp__started__%s" />
+                        </zenbpm:executionListeners>
+                      </bpmn:extensionElements>
+                    </bpmn:startEvent>
                     <bpmn:serviceTask id="Work">
                       <bpmn:extensionElements><zenbpm:taskDefinition type="shop__%s__charge" /></bpmn:extensionElements>
                     </bpmn:serviceTask>

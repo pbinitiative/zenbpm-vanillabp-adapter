@@ -282,22 +282,32 @@ or an iteration (GAPS 22), so the adapter walks up to the root, reading each ins
 once and keeping what does not change while it runs in the instance cache of the adapter id
 (GAPS 15).
 
-### The start marker
+### The start report
 
-A claimed process which starts a workflow of its own gets a start marker behind every start event of
-its own: a service task whose job tells the platform that a workflow started (decisions 26 and 44 in
-[`DECISIONS.md`](./DECISIONS.md)). A workflow a timer started, or one somebody started past
-VanillaBP without a business key, gets the aggregate the application's `@WorkflowStartedByBpms`
-method builds and names. Its id is written into the instance before the workflow goes on, and the
+A claimed process which starts a workflow of its own gets an `end` execution listener on every start
+event of its own. The engine creates its job when a token reaches the start event, and the token
+leaves the start event only once the job is completed, so the job tells the platform that a workflow
+started before anything of the workflow runs (decision 70 in [`DECISIONS.md`](./DECISIONS.md)). No
+element, flow or shape is added to the model: the diagram the engine holds is the one the modeller
+drew (`ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`, on Quarkus
+`ZenBpmWorkflowLifecycleTest#theDeployedModelCarriesNoStartMarker`). While the start is reported, the
+start event reads active in the history and in zenbpm-ui, and an incident of the report stands on
+the start event (`ZenBpmTaskProcessingIT#aWorkflowStartedUnderTheNameOfAStrangerEndsInAnIncidentAtItsStartEvent`).
+Earlier builds of the adapter wrote a start marker task behind the start event instead, under the
+same job type; a version deployed with such markers is still served
+(`ZenBpmLifecycleIT#aStartAtTheMarkerOfAnOlderVersionGetsAnAggregate`, on Quarkus
+`ZenBpmWorkflowLifecycleTest#aStartAtTheMarkerOfAnOlderVersionGetsAnAggregate`). A workflow a timer
+started, or one somebody started past VanillaBP without a business key, gets the aggregate the
+application's `@WorkflowStartedByBpms` method builds and names. Its id is written into the instance before the workflow goes on, and the
 workflow is found later through the instance key of its start
 (`ZenBpmLifecycleIT#aWorkflowStartedPastVanillaBpGetsAnAggregate`, on Quarkus
-`ZenBpmWorkflowLifecycleTest#theEngineStartsAWorkflowOnItsOwn`). A second delivery of the marker reads
+`ZenBpmWorkflowLifecycleTest#theEngineStartsAWorkflowOnItsOwn`). A second delivery of the start report reads
 that id from the instance, because the engine hands a job out with the variables it was created
 with, and builds nothing; it builds a second aggregate only where a node which has not seen the
 update yet answers that read (decision 46). A workflow the application started itself passes its
-marker at the cost of one job and one transaction, without an update of its variables. A start the
-platform refuses, one under a business key no aggregate carries for example, fails the marker's job
-like a handler which threw. A call activity which starts a process of the same workflow module on an
+start report at the cost of one job and one transaction, without an update of its variables. A start
+the platform refuses, one under a business key no aggregate carries for example, fails the start
+report's job like a handler which threw. A call activity which starts a process of the same workflow module on an
 aggregate of its own starts it without the caller's business key and id, so the called process's own
 method builds its aggregate (decision 45). A call activity is left as the modeller wrote it where
 they wrote a `zenbpm:in` of their own or a mapping of the called process's id variable, and where
@@ -532,12 +542,12 @@ the engine before it refuses, naming `correlateMessage` where a model waits for 
 publishes the message under its scoped name without a correlation key, with the values the aggregate
 shares and its id, and reports nothing. Where the modeller maps the outputs of a message start
 event, the deployment adds an output of the id variable, because the engine hands the instance the
-mapped variables only (decision 48). Under `start-row`, the default, the start marker behind the
+mapped variables only (decision 48). Under `start-row`, the default, the start report of the
 message start event reports the instance's key, which the platform writes into the start row of the
 aggregate, and every later operation on the running workflow finds it through that key. The start
 row does not cover an application without a delivery log, the moments between the publication and
-the commit of the marker's report, in which only the node which published knows the workflow, or a
-start sent again after its answer was lost before the marker wrote the row, which publishes once more
+the commit of the start report, in which only the node which published knows the workflow, or a
+start sent again after its answer was lost before the start report wrote the row, which publishes once more
 and may start a second workflow. Nor does it cover a workflow which ended: the key finds a running
 instance only, so where the platform asks which adapter holds a workflow a message started and which
 ended, it is answered as unknown to the engine, in every mode, which the platform's contract for
@@ -598,8 +608,10 @@ At startup the versions the engine holds of a process which are older than the o
 deployed are checked: the platform names such a version with the number of workflows which still
 run on it, a task of it which no method serves any more, and what those workflows miss, which the
 adapter reads from the models of the older versions workflows still run on, because it writes
-VanillaBP's behaviour into the model it deploys: the end markers, the start markers and the names
-mapped into a multi-instance body. A version faded out with
+VanillaBP's behaviour into the model it deploys: the end markers, the start reports and the names
+mapped into a multi-instance body. A version whose start markers report the starts this build
+reports through listeners misses nothing
+(`ZenBpmProcessVersionCatalogTest#startMarkersOfAnOlderVersionMissNothing`). A version faded out with
 `vanillabp.adapters.<id>.outfaded-versions` is not checked for its tasks; the workflows still running
 on it are named instead. The numbers are counted by the engine, so no page of instances is read, and
 every question of a start which reads a model the engine holds reads it through one cache of the
@@ -608,7 +620,8 @@ adapter id, so a start reads each model once (decision 56).
 ### Viewing workflows
 
 The viewer/history API is read from the engine (decision 57). A process definition's id is its key
-at the engine, and its BPMN is the model as the engine holds it, with the markers the adapter wrote.
+at the engine, and its BPMN is the model as the engine holds it, with the end markers and the start
+listeners the adapter wrote.
 The workflow of an aggregate is found by its business key: one which runs, else the one created
 last; under `message-start-lookup: scan` a running workflow a message started is found by its id
 variable, as the probes find it. A read which finds nothing is repeated within
@@ -929,14 +942,15 @@ for users, one entry per row. The two-phase start and the at-least-once delivery
 among them: that is what a remote BPMS looks like in VanillaBP. The ones a user meets first:
 
 - GAPS 1: a workflow the engine starts itself, by a timer or a message, carries no business key, so
-  it is found only through the instance key its start marker recorded, while the start row lives
+  it is found only through the instance key its start report recorded, while the start row lives
   ([The probes](#the-probes), [Starting a workflow by a message](#starting-a-workflow-by-a-message));
 - GAPS 2: a change of a partition's leader hands every waiting job out again
   ([Task processing](#task-processing));
 - GAPS 5: a message nothing waits for is dropped by the engine and published again by the outbox
   ([Messages](#messages));
-- GAPS 8 and 9: no listeners, so the start and the end are reported by markers, and a cancelled
-  workflow tells nobody ([The end of a workflow](#the-end-of-a-workflow));
+- GAPS 8 and 9: no listener on the end of a process, so the end is reported by markers, and a
+  cancelled workflow tells nobody ([The end of a workflow](#the-end-of-a-workflow)); the start is
+  reported by a listener ([The start report](#the-start-report));
 - GAPS 10: user tasks are polled ([User tasks](#user-tasks));
 - GAPS 11: no tenant, so `by-adapter` is refused and every application writes `use-prefix` or
   `none` ([Deployment](#deployment));

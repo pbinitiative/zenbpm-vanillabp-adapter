@@ -268,13 +268,15 @@ final class ZenBpmBpmsInitiatedStartHandler {
         ) {
             final var job = received.job();
             this.adapterId = adapterId;
+            // the job of a start listener stands on its start event; the job of a start marker,
+            // which a version deployed by an earlier build carries, names the event in its id
             this.startEventId = ZenBpmMarkerTasks
                     .startEventOf(job.getElementId())
                     .orElse(job.getElementId());
             // a start event this boot's model does not hold belongs to an older version of the
             // process, and is taken for a plain one
             this.kind = process
-                    .startMarkers()
+                    .startReports()
                     .getOrDefault(startEventId, BpmsStartTrigger.Kind.NONE);
             // the job's variables are those of the instance when the job was created, so the id
             // an earlier delivery wrote is taken from the instance

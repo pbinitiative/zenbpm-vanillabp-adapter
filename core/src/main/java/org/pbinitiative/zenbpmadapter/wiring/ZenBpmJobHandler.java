@@ -854,7 +854,7 @@ public final class ZenBpmJobHandler {
         final String jobType
     ) {
         return process
-                .startMarkerJobType()
+                .startReportJobType()
                 .filter(jobType::equals)
                 .isPresent();
     }

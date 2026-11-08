@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,6 +32,7 @@ import org.pbinitiative.zenbpmadapter.springboot.it.versions.tags.LabellingWorkf
 import org.pbinitiative.zenbpmadapter.springboot.it.versions.tags.TagsApplication;
 import org.pbinitiative.zenbpmadapter.springboot.it.versions.unserved.UnservedApplication;
 import org.pbinitiative.zenbpmadapter.test.EngineUnderTest;
+import org.pbinitiative.zenbpmadapter.test.StartMarkerVersions;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.ResolvableType;
@@ -148,6 +150,33 @@ class ZenBpmProcessVersionIT {
                         "ZenBPM refuses BPMN file 'labelling.bpmn' of workflow module 'deploy-it' (process 'Labelling')"),
                         message),
                 () -> assertTrue(message.contains("\"release-1\""), message));
+    }
+
+    @Test
+    @DisplayName("A tag the engine holds on a version an earlier build deployed with start markers ends the start of a model under that tag, saying that this build writes listeners and asking for a new tag")
+    void aTagAMarkerVersionCarriesAsksForANewTag() throws Exception {
+        try (var boot = boot(TagsApplication.class, "tags/v2")) {
+            final var rest = boot
+                    .getBean(ZenBpmClientRegistry.class)
+                    .getFactory("zenbpm")
+                    .rest();
+            final var releaseTwo = rest
+                    .processDefinitions("deploy-it__Labelling", true)
+                    .getFirst();
+            final var markedUnderReleaseOne = new String(StartMarkerVersions.withStartMarkersInsteadOfListeners(rest
+                    .processDefinition(releaseTwo.key())
+                    .bpmnData()), StandardCharsets.UTF_8).replace("value=\"release-2\"", "value=\"release-1\"");
+            rest.deployBpmn(markedUnderReleaseOne.getBytes(StandardCharsets.UTF_8));
+        }
+
+        final var failure = assertThrows(RuntimeException.class, () -> boot(TagsApplication.class, "tags/v1"));
+
+        final var message = messagesOf(failure);
+        assertTrue(message.contains("""
+                ZenBPM adapter 'zenbpm' does not deploy BPMN file 'labelling.bpmn' of workflow module 'deploy-it' \
+                (process 'Labelling'): the engine holds version 2 of the process under the version tag 'release-1', \
+                and that version was deployed by an earlier build of this adapter, which wrote a start marker task \
+                into the model. This build writes an execution listener on the start event instead"""), message);
     }
 
     @Test

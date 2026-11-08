@@ -127,8 +127,8 @@ public class E2eIntrospection {
      *
      * @param instanceKey The key of the instance
      * @return The <code>key</code> of each job, as text, as {@link #instances} gives the key of an
-     *         instance, its <code>state</code>, as the engine names it, and the
-     *         <code>elementId</code> of its task
+     *         instance, its <code>state</code>, as the engine names it, its job
+     *         <code>type</code>, and the <code>elementId</code> of the element it stands on
      */
     @GET
     @Path("/jobs/{instanceKey}")
@@ -141,7 +141,7 @@ public class E2eIntrospection {
                 .stream()
                 .map(job -> Map.<String, Object>of("key", String.valueOf(job.key()), "state", job
                         .state()
-                        .name(), "elementId", job.elementId()))
+                        .name(), "type", job.type(), "elementId", job.elementId()))
                 .toList();
     }
 

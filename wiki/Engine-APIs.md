@@ -44,7 +44,7 @@ its own; where it does, the adapter opens it again, and the jobs arrive late for
 | `POST /v1/process-instances` | in phase two of a start | to start the workflow, under the aggregate's id as its business key |
 | `GET /v1/process-instances` | when VanillaBP asks whether a workflow exists, for a push, for the viewer, under `message-start-lookup: scan`, and at the start for each older version | to find the workflow of an aggregate by its business key, page by page, and to count the running workflows of an older version from the total of a page of one |
 | `GET /v1/process-instances/{key}` | once per instance a job names, when a workflow is looked up by the instance key its start row recorded, while the viewer reads, and at the end of a workflow or for an iteration | to read an instance's process, version, parent and business key, kept in a cache, and where its tokens stand |
-| `PATCH /v1/process-instances/{key}/variables` | before a job is completed or failed with an error code, for a push, and at a start marker | to write the values the aggregate shares into the workflow |
+| `PATCH /v1/process-instances/{key}/variables` | before a job is completed or failed with an error code, for a push, and at a start report | to write the values the aggregate shares into the workflow |
 | `GET /v1/process-instances/{key}/child-processes` | for a push, at the end of a workflow, for an iteration, and while the viewer reads | to find the instances which run below an instance |
 | `GET /v1/process-instances/{key}/history` | for the total of an iteration, and while the viewer reads | to read what the instance did |
 | `GET /v1/process-instances/{key}/incidents` | while the viewer reads | to name an incident nobody resolved |
