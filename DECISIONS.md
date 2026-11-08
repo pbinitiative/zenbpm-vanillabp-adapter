@@ -2199,3 +2199,35 @@ cause, so it fails once Spring Boot binds an empty section differently and the c
 any more. It holds where the rule ends as well: a single value with a key below it keeps its value,
 and a section with nothing below it, or outside the `vanillabp` tree, is bound as Spring Boot binds
 it.
+
+### 71. The deployment refuses an engine which does not list the features the models rely on
+
+The adapter learns that a workflow started through an `end` execution listener it writes on the
+start events of the model (decision 70). An engine which does not run that listener deploys the
+model all the same: it ignores extension elements it does not know. So a listener deployed to an
+older engine would lose every start without a word, and there is no fallback to the start markers
+of decision 26, because two shapes of the model would double every test of the start.
+
+So the deployment of each workflow module with files asks for the features the engine listed in
+`GET /system/status` when its adapter id read the status at startup, once per adapter id beside the
+version and the commit (`ZenBpmEnvironmentInfo`). It refuses, before any file reaches the engine,
+an engine which does not list `executionListener.startEventEnd`, one which lists no features at
+all, as an engine older than the list does, and one whose status could not be read or decoded. An
+unknown answer is not taken for "carry on". The message names the adapter id, the engine address
+and its key, the commit the engine reports and the commit the adapter was tested with, what is
+missing, and the fix: run the engine from that commit on, on every node of a cluster. The refusal
+ends the deployment like a file the engine refuses, so `deployment-failure` decides what follows
+(`ZenBpmEngineFeaturesTest`, `ZenBpmEngineFeaturesBootTest`, `ZenBpmEngineFeaturesRefusedTest`,
+`ZenBpmEngineStatusUnreadableTest`). An application without workflow modules still boots.
+
+This does not contradict decision 15, which keeps the adapter from switching its behaviour by the
+engine's version. A feature list is no version, and nothing switches on it: the feature is
+required. The engine lists a feature only while every node of its cluster carries it, so a node
+already upgraded in a rolling upgrade does not admit listeners that older partition leaders would
+ignore. The adapter reads the features once at startup, so a node of an older build which joins the
+cluster later is not noticed before the application starts again; keeping one build on every node
+is the operator's part of an upgrade.
+
+The warning about an engine which runs another commit (`ZenBpmEnvironmentInfo`) stays as it is,
+because it says something else: that the engine is not the tested one, which may still work.
+

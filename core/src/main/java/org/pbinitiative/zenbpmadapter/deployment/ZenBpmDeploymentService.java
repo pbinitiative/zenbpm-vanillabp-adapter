@@ -27,6 +27,7 @@ import org.pbinitiative.zenbpmadapter.client.ZenBpmAdapterConfiguration;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmAdapterConfiguration.MessageStartLookup;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmClientFactory;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmClientRegistry;
+import org.pbinitiative.zenbpmadapter.client.ZenBpmEngineFeatures;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmEngineWait;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmEnvironmentInfo;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmErrors;
@@ -661,7 +662,9 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
      * anything is sent to it. Then it waits until the engine is ready, once per
      * adapter id (see {@link ZenBpmEngineWait}; an adapter id without clients ends the start there
      * with the message of its validation), and says which engine it reached, see
-     * {@link ZenBpmEnvironmentInfo}. The DMN files go first, so no new version of a process calls a
+     * {@link ZenBpmEnvironmentInfo}. A module with files to deploy then ends the start where that
+     * engine does not list the features the adapter's models rely on, see
+     * {@link ZenBpmEngineFeatures}. The DMN files go first, so no new version of a process calls a
      * decision the engine does not hold yet. A file reaches the engine as it was read where the
      * pipeline changed nothing, see {@link ZenBpmModelWriter}. A file the engine refuses ends the
      * deployment with the engine's reason, naming file, workflow module and process; any other
@@ -680,7 +683,8 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
      * @param workflowModuleId The workflow module
      * @param context The context its files were prepared into
      * @throws IllegalStateException Where two processes would share an id, where the adapter id has
-     *             no clients or the engine is not ready, or where a file cannot be deployed
+     *             no clients or the engine is not ready, where the engine lacks a feature the models
+     *             rely on, or where a file cannot be deployed
      */
     @Override
     public void deployResources(
@@ -699,6 +703,13 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                         .toList());
         ZenBpmEngineWait.awaitReady(factory);
         ZenBpmEnvironmentInfo.logOnce(factory, findings);
+        if (!context
+                .bpmnFiles()
+                .isEmpty() || !context
+                        .decisions()
+                        .isEmpty()) {
+            ZenBpmEngineFeatures.requireThemOf(factory);
+        }
         final var rest = factory.rest();
         final var wiring = collaborators.workflowTaskWiring();
         final var deployed = new ArrayList<String>();

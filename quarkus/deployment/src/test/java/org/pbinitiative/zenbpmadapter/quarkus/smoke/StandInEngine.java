@@ -12,14 +12,17 @@ import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Collectors;
+
+import org.pbinitiative.zenbpmadapter.client.ZenBpmEngineFeatures;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
 /**
  * An engine which answers what a deployment asks, without being one: it is ready, names the engine
- * commit this adapter is tested with, takes or refuses every BPMN file with the status it was
- * given, and holds every definition as version 1. It writes down every request as method and path.
+ * commit this adapter is tested with and lists the features the adapter requires, unless it was
+ * told another status, takes or refuses every BPMN file with the status it was given, and holds every definition as version 1. It writes down every request as method and path.
  * It listens on a port the system picks.
  */
 final class StandInEngine implements AutoCloseable {
@@ -40,6 +43,15 @@ final class StandInEngine implements AutoCloseable {
     private final HttpServer server;
 
     private final List<String> requests = new CopyOnWriteArrayList<>();
+
+    private volatile int statusStatus = 200;
+
+    private volatile String statusAnswer = """
+            {"git":{"commitId":"%s"},"build":{"version":"1.2.0"},"nodes":{"node-1":{}},"features":[%s]}"""
+            .formatted(TESTED_COMMIT, ZenBpmEngineFeatures.REQUIRED
+                    .stream()
+                    .map("\"%s\""::formatted)
+                    .collect(Collectors.joining(",")));
 
     private StandInEngine(final HttpServer server) {
         this.server = server;
@@ -81,6 +93,24 @@ final class StandInEngine implements AutoCloseable {
      */
     static StandInEngine refusingEveryFile(final String reason) {
         return start(400, "{\"code\":\"BAD_REQUEST\",\"message\":\"%s\"}".formatted(reason));
+    }
+
+    /**
+     * Starts an engine which takes every file and answers <code>GET /system/status</code> as it is
+     * told, such as an engine which lists other features than the adapter requires.
+     *
+     * @param status The status of the answer
+     * @param body The body of the answer
+     * @return The engine
+     */
+    static StandInEngine answeringItsStatusWith(
+        final int status,
+        final String body
+    ) {
+        final var engine = takingEveryFile();
+        engine.statusStatus = status;
+        engine.statusAnswer = body;
+        return engine;
     }
 
     /**
@@ -137,9 +167,7 @@ final class StandInEngine implements AutoCloseable {
         if (request.equals("GET /system/health/ready")) {
             respond(exchange, 200, "{\"status\":\"UP\",\"reasons\":[]}");
         } else if (request.equals("GET /system/status")) {
-            respond(exchange, 200,
-                    "{\"git\":{\"commitId\":\"%s\"},\"build\":{\"version\":\"1.2.0\"},\"nodes\":{\"node-1\":{}}}"
-                            .formatted(TESTED_COMMIT));
+            respond(exchange, statusStatus, statusAnswer);
         } else if (request.equals("POST /v1/process-definitions")) {
             respond(exchange, deployStatus, deployAnswer);
         } else if (request.startsWith("GET /v1/process-definitions/")) {

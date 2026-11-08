@@ -486,15 +486,23 @@ where its fix lies, and names the property keys to set, written out in full so t
   every other reason found, so the keys of two adapter ids got wrong are named in one start
   (`ZenBpmStartupValidationBootTest#twoAdapterIdsWhichEndTheStartAreNamedInOneStart`);
 - **an engine which runs another commit** than the one this adapter was tested with, or does not say
-  which one it runs, is a warning (`ZenBpmEnvironmentInfoTest#anotherCommitIsOneWarning`).
+  which one it runs, is a warning (`ZenBpmEnvironmentInfoTest#anotherCommitIsOneWarning`);
+- **an engine which does not list the feature `executionListener.startEventEnd`** in
+  `GET /system/status`, which lists no features at all, or whose status cannot be read, ends the
+  deployment of every workflow module with files before any file reaches it. The adapter reports
+  the start of a workflow through that listener, and an engine without it would lose every start
+  without a word. The message names the adapter id, the engine address and its key, the commits,
+  what is missing and the fix (`ZenBpmEngineFeaturesTest`, `ZenBpmEngineFeaturesBootTest`,
+  `ZenBpmEngineFeaturesRefusedTest`, `ZenBpmEngineStatusUnreadableTest`).
 
 What ends the deployment of a workflow module: a model ZenBPM cannot run, `by-adapter`, a process
 declared in two files, a message which starts one workflow and which another waits for, two
-`job-timeout`s of one job type, a file the engine refuses, and an engine which does not report
-ready within `startup-wait`. VanillaBP decides with `deployment-failure` what follows: the start
+`job-timeout`s of one job type, a file the engine refuses, an engine which does not report ready
+within `startup-wait`, and an engine without the features the models rely on. VanillaBP decides with `deployment-failure` what follows: the start
 ends, or, where the adapter id is nowhere first priority and the value is `warn`, the application
 boots and the failure stands in the block (`ZenBpmUnsupportedModelBootTest`,
-`ZenBpmRefusedFileBootTest`, `ZenBpmEngineWaitTest#aWaitWhichRunsOutSaysEverything`).
+`ZenBpmRefusedFileBootTest`, `ZenBpmEngineWaitTest#aWaitWhichRunsOutSaysEverything`,
+`ZenBpmEngineFeaturesBootTest#anEngineWithoutTheFeatureOfANowhereFirstAdapterIdLetsTheApplicationBoot`).
 
 The deployment sends one file per request once the engine reports ready, and a start with
 unchanged files keeps the versions the engine holds

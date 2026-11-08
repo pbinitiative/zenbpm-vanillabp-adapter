@@ -72,6 +72,12 @@ engine pin which is no engine release, see [Releasing](#releasing).
 | commit | `76638622e07e6eb83c54879f055f70963897e3fc` (2026-11-08)                                         |
 | image  | `localhost:5000/zenbpm@sha256:92bb4e2c39eca7282af3f5871f403775dc4e16ba257f5a7b8fc5b622bcc7062f` |
 
+The adapter requires the engine feature `executionListener.startEventEnd`, the execution listener on
+a start event, through which it learns that a workflow started. The deployment of a workflow module
+refuses an engine which does not list it in the `features` of `GET /system/status`, also one which
+lists no features or whose status cannot be read, before anything is deployed
+(`ZenBpmEngineFeaturesTest`, decision 71 in [`DECISIONS.md`](./DECISIONS.md)).
+
 The build reads both from `zenbpm.commit` and `zenbpm.image` in the root `pom.xml`. The integration
 tests start that image, and `EngineUnderTestIT` fails when the running container is not that image
 or the engine reports another commit.
