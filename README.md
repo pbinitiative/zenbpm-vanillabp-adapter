@@ -73,8 +73,8 @@ led by an older node would lose every start without a word; the adapter does not
 
 | Pinned |                                              Value                                              |
 |--------|-------------------------------------------------------------------------------------------------|
-| commit | `76638622e07e6eb83c54879f055f70963897e3fc` (2026-11-08)                                         |
-| image  | `localhost:5000/zenbpm@sha256:92bb4e2c39eca7282af3f5871f403775dc4e16ba257f5a7b8fc5b622bcc7062f` |
+| commit | `1851f949ea44dc81ff9e1e6a93b8b200e0ff71af` (2026-11-09)                                         |
+| image  | `localhost:5000/zenbpm@sha256:045adf0be13125a2fa3db63828f1f415fd07f62ff017a3097d6ef92fcf3ec046` |
 
 The build reads both from `zenbpm.commit` and `zenbpm.image` in the root `pom.xml`. The integration
 tests start that image, and `EngineUnderTestIT` fails when the running container is not that image
