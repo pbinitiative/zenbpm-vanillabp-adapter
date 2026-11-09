@@ -11,7 +11,7 @@ package org.pbinitiative.zenbpmadapter.model;
  * The engine applies the output mappings of a message start event to the variables of the message
  * before it creates the instance, and where the event maps any, the instance gets the mapped ones
  * only. The id variable a start by a message sends would then not reach the instance, and its start
- * marker would hand the core a start which names no aggregate. So every message start event of the
+ * listener would hand the core a start which names no aggregate. So every message start event of the
  * process which maps outputs, but none to the id variable, gets an output of the id variable as
  * well, see decision 48 in the repository's DECISIONS.md.
  */

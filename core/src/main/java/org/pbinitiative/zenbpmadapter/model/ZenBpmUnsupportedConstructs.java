@@ -107,7 +107,7 @@ public final class ZenBpmUnsupportedConstructs {
      * @param claimed Whether a workflow service of the application claims the process of the file
      * @param startReportType The job type of the listener through which this adapter hears that a
      *            workflow of the process started, see
-     *            {@link ZenBpmMarkerTasks#startMarkerJobType(String)}
+     *            {@link ZenBpmStartListeners#jobTypeOf(String)}
      * @throws IllegalStateException Naming the file, and every element with its process and why
      *             it cannot run
      */

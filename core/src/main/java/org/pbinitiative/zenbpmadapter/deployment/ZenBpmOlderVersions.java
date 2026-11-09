@@ -21,8 +21,8 @@ import org.pbinitiative.zenbpmadapter.model.ZenBpmTaskParameters;
  * models the engine holds. The adapter brings VanillaBP's behaviour to a workflow by writing it into
  * the model it deploys, and a workflow stays on the version it was started on, so whatever the
  * deployed model carries and an older one lacks never reaches the workflows of that older one: the
- * end markers, through which the end of a workflow is reported, the start markers, through which
- * its start is, and the input mappings which carry the values the methods read into a
+ * end markers, through which the end of a workflow is reported, the start listeners, through
+ * which its start is, and the input mappings which carry the values the methods read into a
  * multi-instance body, see decisions 26 and 56 in the repository's DECISIONS.md. Only what the
  * deployed model has is named, so a version which lacks what the deployed one lacks as well is not
  * blamed for it.
@@ -37,8 +37,8 @@ final class ZenBpmOlderVersions {
      * version while the model itself is let go.
      *
      * @param endMarkers Whether the model reports the end of a workflow
-     * @param startReports Whether the model reports the start of a workflow, through start
-     *            listeners or start markers alike
+     * @param startReports Whether the model reports the start of a workflow through start
+     *            listeners
      * @param mappedIntoMultiInstanceBodies The names each multi-instance element maps into its body
      */
     record Carried(

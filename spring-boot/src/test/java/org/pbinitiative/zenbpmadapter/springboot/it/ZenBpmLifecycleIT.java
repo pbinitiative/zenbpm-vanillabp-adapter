@@ -55,7 +55,6 @@ import org.pbinitiative.zenbpmadapter.springboot.it.lifecycle.SettlementReposito
 import org.pbinitiative.zenbpmadapter.springboot.it.lifecycle.Tick;
 import org.pbinitiative.zenbpmadapter.springboot.it.lifecycle.TickRepository;
 import org.pbinitiative.zenbpmadapter.test.EngineUnderTest;
-import org.pbinitiative.zenbpmadapter.test.StartMarkerVersions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.annotation.DirtiesContext;
@@ -96,7 +95,7 @@ import io.vanillabp.spi.process.ProcessService;
  * of a multi-instance call activity started.
  * <p>
  * The application {@link LifecycleItApplication} runs with <code>lifecycle-it.yaml</code>, which
- * gives the start marker of <code>Delivering</code> and the end marker of <code>Settling</code> a
+ * gives the start listener of <code>Delivering</code> and the end marker of <code>Settling</code> a
  * job-timeout of two seconds, and the end marker of <code>Returning</code> a retry-backoff of one
  * second. The engine gives every job three attempts, where its default is one. It reaches the
  * engine's REST API through a {@link RefusingEngineProxy}, which refuses a completion where a case
@@ -230,48 +229,6 @@ class ZenBpmLifecycleIT {
                         .variables()
                         .get("id")),
                 () -> assertEquals(ProcessInstanceRef.State.COMPLETED, ended.state()));
-    }
-
-    @Test
-    @DisplayName("A workflow started on a version an earlier build deployed with a start marker gets the aggregate the application's method built at the marker, as a workflow of this build's version gets it at its start event")
-    void aStartAtTheMarkerOfAnOlderVersionGetsAnAggregate() throws Exception {
-        final var orderRef = uniqueOrderRef();
-        final var current = rest()
-                .processDefinitions("deploy-it__Delivering", true)
-                .getFirst();
-        final var marked = rest().deployBpmn(StartMarkerVersions.withStartMarkersInsteadOfListeners(rest()
-                .processDefinition(current.key())
-                .bpmnData()));
-
-        final var started = rest().createInstance(CreateInstanceRequest
-                .version(marked.key())
-                .withVariables(Map.of("orderRef", orderRef)));
-        final var delivery = eventually(() -> deliveries
-                .findById("delivery-%s".formatted(orderRef))
-                .filter(Delivery::isDelivered));
-        final var ended = awaitTheEndOf(started.key());
-        final var startReports = rest()
-                .jobs(JobFilter
-                        .anyJob()
-                        .withProcessInstanceKey(started.key())
-                        .withJobType("vanillabp__started__deploy-it__Delivering"))
-                .items();
-
-        assertAll(
-                () -> assertTrue(marked.created()),
-                () -> assertEquals(orderRef, delivery.getOrderRef()),
-                () -> assertEquals(1, Collections.frequency(deliveryWorkflow.builtFor(), orderRef)),
-                () -> assertEquals(delivery.getId(), ended
-                        .variables()
-                        .get("id")),
-                () -> assertEquals(List.of(JobRef.State.COMPLETED), startReports
-                        .stream()
-                        .map(JobRef::state)
-                        .toList()),
-                () -> assertTrue(startReports
-                        .getFirst()
-                        .elementId()
-                        .startsWith("vanillabp__started__"), startReports::toString));
     }
 
     @Test

@@ -268,9 +268,8 @@ both start a workflow of the module and be awaited by a claimed one
 - a start listener, an `end` execution listener of the job type `vanillabp__started__<process>`, on
   every start event of a process which starts a workflow of its own; it adds no element, no flow and
   no shape (`ZenBpmStartListenersTest#aListenerStandsOnEveryStartEventOfTheProcessItself`,
-  `ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`). Its configuration name is
-  `vanillabp__started`, as for the start marker task earlier builds of the adapter wrote, whose
-  versions are still served;
+  `ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`). Its configuration name, for
+  `job-timeout` and `retry-backoff`, is `vanillabp__started`;
 - an end marker, `vanillabp__ended`, in front of every none, message and terminate end event, where
   the application listens to the end of the workflow
   (`ZenBpmMarkerTasksTest#anEndMarkerStandsInFrontOfEveryEndEventOfTheProcessItself`);
@@ -564,8 +563,7 @@ At startup the versions of a process which are older than the one this start dep
 VanillaBP names such a version with the number of workflows which still run on it, a task of it no
 method serves any more, and what those workflows miss of what the adapter writes into the model it
 deploys, the start reports, the end markers and the mappings into a multi-instance body
-(`ZenBpmOldProcessVersionsIT`); a version whose start markers report the starts this build reports
-through listeners misses nothing (`ZenBpmProcessVersionCatalogTest#startMarkersOfAnOlderVersionMissNothing`). A
+(`ZenBpmOldProcessVersionsIT`). A
 version you retired with `vanillabp.adapters.<id>.outfaded-versions` is not checked for its tasks;
 the workflows still running on it are named instead. The numbers are counted by the engine, so the
 start reads no page of instances, and each model is read once per start

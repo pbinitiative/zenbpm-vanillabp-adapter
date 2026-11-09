@@ -290,13 +290,10 @@ leaves the start event only once the job is completed, so the job tells the plat
 started before anything of the workflow runs (decision 70 in [`DECISIONS.md`](./DECISIONS.md)). No
 element, flow or shape is added to the model: the diagram the engine holds is the one the modeller
 drew (`ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`, on Quarkus
-`ZenBpmWorkflowLifecycleTest#theDeployedModelCarriesNoStartMarker`). While the start is reported, the
+`ZenBpmWorkflowLifecycleTest#theDeployedModelCarriesAStartListenerOnEachStartEvent`). While the start is reported, the
 start event reads active in the history and in zenbpm-ui, and an incident of the report stands on
 the start event (`ZenBpmTaskProcessingIT#aWorkflowStartedUnderTheNameOfAStrangerEndsInAnIncidentAtItsStartEvent`).
-Earlier builds of the adapter wrote a start marker task behind the start event instead, under the
-same job type; a version deployed with such markers is still served
-(`ZenBpmLifecycleIT#aStartAtTheMarkerOfAnOlderVersionGetsAnAggregate`, on Quarkus
-`ZenBpmWorkflowLifecycleTest#aStartAtTheMarkerOfAnOlderVersionGetsAnAggregate`). A workflow a timer
+A workflow a timer
 started, or one somebody started past VanillaBP without a business key, gets the aggregate the
 application's `@WorkflowStartedByBpms` method builds and names. Its id is written into the instance before the workflow goes on, and the
 workflow is found later through the instance key of its start
@@ -609,9 +606,7 @@ deployed are checked: the platform names such a version with the number of workf
 run on it, a task of it which no method serves any more, and what those workflows miss, which the
 adapter reads from the models of the older versions workflows still run on, because it writes
 VanillaBP's behaviour into the model it deploys: the end markers, the start reports and the names
-mapped into a multi-instance body. A version whose start markers report the starts this build
-reports through listeners misses nothing
-(`ZenBpmProcessVersionCatalogTest#startMarkersOfAnOlderVersionMissNothing`). A version faded out with
+mapped into a multi-instance body. A version faded out with
 `vanillabp.adapters.<id>.outfaded-versions` is not checked for its tasks; the workflows still running
 on it are named instead. The numbers are counted by the engine, so no page of instances is read, and
 every question of a start which reads a model the engine holds reads it through one cache of the

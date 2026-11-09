@@ -265,7 +265,7 @@ class ZenBpmTaskProcessingIT {
     }
 
     @Test
-    @DisplayName("The job of a workflow whose aggregate this application does not hold ends in an incident at once, whose message is the platform's: a process called on the parcel's aggregate, which passes no start marker, started under the name of a parcel nobody stored")
+    @DisplayName("The job of a workflow whose aggregate this application does not hold ends in an incident at once, whose message is the platform's: a process called on the parcel's aggregate, which reports no start of its own, started under the name of a parcel nobody stored")
     void aJobOfAWorkflowThisApplicationDoesNotOwnEndsInAnIncident() {
         final var strangerId = uniqueParcelId();
 

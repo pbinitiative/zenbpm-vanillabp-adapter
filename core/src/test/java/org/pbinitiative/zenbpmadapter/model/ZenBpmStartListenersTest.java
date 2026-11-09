@@ -134,29 +134,6 @@ class ZenBpmStartListenersTest {
     }
 
     @Test
-    @DisplayName("A model which carries the start markers an earlier build wrote is left as it is")
-    void aModelWithItsMarkersIsLeftAsItIs() {
-        final var model = inline(
-                """
-                        <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
-                            xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="marked">
-                          <bpmn:process id="Orders" isExecutable="true">
-                            <bpmn:startEvent id="Plain"><bpmn:outgoing>vanillabp__started__Plain__flow</bpmn:outgoing></bpmn:startEvent>
-                            <bpmn:sequenceFlow id="vanillabp__started__Plain__flow" sourceRef="Plain" targetRef="vanillabp__started__Plain" />
-                            <bpmn:serviceTask id="vanillabp__started__Plain">
-                              <bpmn:extensionElements><zenbpm:taskDefinition type="vanillabp__started__shop__Orders" /></bpmn:extensionElements>
-                              <bpmn:incoming>vanillabp__started__Plain__flow</bpmn:incoming>
-                            </bpmn:serviceTask>
-                          </bpmn:process>
-                        </bpmn:definitions>
-                        """);
-
-        ZenBpmStartListeners.write(model, JOB_TYPE);
-
-        assertTrue(ZenBpmModelReader.isAsWritten(model));
-    }
-
-    @Test
     @DisplayName("A model which writes BPMN without a prefix and declares the engine's namespace under another one gets its listener in that namespace")
     void theListenerTakesTheModelsPrefixes() {
         final var model = inline("""

@@ -1065,9 +1065,8 @@ modeller put closer than that; the plan's architecture had the shape copied from
 which would cover the neighbour whole. A model without a shape for the start event gets none for
 its marker.
 
-*Superseded in part by decision 70: no start marker is written any more. The start reports are
-still written while wiring, under the job type which names the process; what this entry says about
-the marker's ids, flows and shape stays true for the versions deployed before.*
+*Superseded by decision 70: no start marker is written. The start reports are still written while
+wiring, under the job type which names the process.*
 
 ### 45. A process called on an aggregate of its own is started without the caller's name
 
@@ -2178,16 +2177,16 @@ for, without an element in the model. So a claimed process which starts a workfl
 writes the markers, and nothing else: no element, no flow and no shape
 (`ZenBpmStartListenersTest`, `ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`).
 
-The job type is the one of the start markers, so routing, the subscription, and the `job-timeout`
-and `retry-backoff` name `vanillabp__started` stay as they were, and the jobs of the start markers
-of versions deployed before are served by the same subscription
-(`ZenBpmLifecycleIT#aStartAtTheMarkerOfAnOlderVersionGetsAnAggregate`). Every place which asks
-whether a model reports its start asks `ZenBpmStartReports`, which knows both shapes. The handler
-takes the start event from the job's element, which for a listener is the start event itself. The
-engine ignores the variables a listener job is completed with, so the name of the workflow is still
-written with `PATCH` before the completion (decision 46). A start event which a start marker
-follows gets no listener, and one which carries the listener gets no second, so a model wired twice
-is written once.
+The job type names the process, `vanillabp__started__<scoped process id>`, and the configuration
+name of the start report for `job-timeout` and `retry-backoff` is `vanillabp__started`. Every place
+which asks whether a model reports its start asks `ZenBpmStartReports`. The handler takes the start
+event from the job's element, which for a listener is the start event itself. The engine ignores
+the variables a listener job is completed with, so the name of the workflow is still written with
+`PATCH` before the completion (decision 46). A start event which carries the listener gets no
+second, so a model wired twice is written once.
+
+No version of the adapter with start markers was ever released, so the adapter knows no start
+marker at all: a model with one is not served, and nothing reads one.
 
 Decisions 25, 28, 45, 46, 47 and 48 name "the marker" as the mechanism of a start. Each of them reads
 "the start report" from now on and holds unchanged otherwise: the engine stops at the listener's job
@@ -2273,24 +2272,3 @@ is the operator's part of an upgrade.
 
 The warning about an engine which runs another commit (`ZenBpmEnvironmentInfo`) stays as it is,
 because it says something else: that the engine is not the tested one, which may still work.
-
-### 72. A tag a version with start markers carries asks for a new tag
-
-The engine refuses a model of other content under a version tag an earlier version of the process
-carries (GAPS 32), and the adapter passes on the engine's reason with "correct the model". Decision
-70 changes what the adapter writes into every claimed model which reports its start: an execution
-listener on the start event instead of a start marker task. So an application which deployed a
-tagged model with an earlier build cannot deploy it again with this one under the same tag, and the
-difference is the adapter's own rewrite, which the application cannot correct.
-
-So before a tagged model without start markers goes to the engine, the deployment lists the
-versions of its process (decision 55's list request, made only for a tagged model) and reads the
-model of the version which carries the tag. Where that model carries a start marker, the deployment
-ends with a message naming the file, the tag and the version, saying that an earlier build wrote
-markers and this one writes listeners, and asking for a new `versionTag`; the workflows of the older
-version keep running and are served (`ZenBpmMarkerTagsTest`). A model the application supplies
-with its markers already in it keeps them and is left to the engine, and so is a tag no version
-carries or one whose version has no markers.
-
-The alternative, keeping start markers for a tag a marker version holds, keeps tagged applications
-booting unchanged, but brings back the two shapes decision 70 rejects.

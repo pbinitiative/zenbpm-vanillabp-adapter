@@ -29,7 +29,7 @@ import org.pbinitiative.zenbpmadapter.client.ZenBpmClientRegistry;
 import org.pbinitiative.zenbpmadapter.client.api.CreateInstanceRequest;
 import org.pbinitiative.zenbpmadapter.client.api.JobFilter;
 import org.pbinitiative.zenbpmadapter.client.api.JobRef;
-import org.pbinitiative.zenbpmadapter.model.ZenBpmMarkerTasks;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmStartListeners;
 import org.pbinitiative.zenbpmadapter.springboot.it.deploy.DeployItApplication;
 import org.pbinitiative.zenbpmadapter.test.EngineUnderTest;
 import org.springframework.boot.WebApplicationType;
@@ -120,7 +120,7 @@ class ZenBpmDeploymentIT {
     }
 
     @Test
-    @DisplayName("A started module subscribes its job types at the engine, its task's and its start marker's, whose job of a new instance arrives and, naming no shipment of the application, is failed; stopping the application stops the module before its clients close")
+    @DisplayName("A started module subscribes its job types at the engine, its task's and its start listener's, whose job of a new instance arrives and, naming no shipment of the application, is failed; stopping the application stops the module before its clients close")
     void aStartedModuleSubscribesItsJobTypeAndStopsFirst(final CapturedOutput output) {
         final String warning = "at start event 'Start' failed at attempt 1";
         try (var context = run(VERSION_1)) {
@@ -158,13 +158,14 @@ class ZenBpmDeploymentIT {
     }
 
     @Test
-    @DisplayName("A fresh model deploys with its start listener: the engine holds the claimed process without any start-marker element or shape, with the flows and the diagram as drawn and one end listener of the start type on its start event, and the first job of a new instance is the start report on the start event")
+    @DisplayName("A fresh model deploys with its start listener: the engine holds the claimed process without any element of the adapter's at its start, with the flows and the diagram as drawn and one end listener of the start type on its start event, and the first job of a new instance is the start report on the start event")
     void aFreshModelDeploysWithItsStartListener() throws Exception {
         final var deployed = deployedAndFirstJobOf(VERSION_1);
         final var bpmn = parsed(deployed.bpmnData());
 
         assertAll(
-                () -> assertEquals(List.of(), idsStartingWith(bpmn, ZenBpmMarkerTasks.STARTED), deployed::bpmnData),
+                () -> assertEquals(List.of(), idsStartingWith(bpmn, ZenBpmStartListeners.JOB_TYPE_PREFIX),
+                        deployed::bpmnData),
                 () -> assertEquals(List.of("Start_di", "Ship_di", "Done_di", "Flow_1_di", "Flow_2_di"), shapesAndEdges(
                         bpmn), deployed::bpmnData),
                 () -> assertEquals(List.of("Flow_1 Start Ship", "Flow_2 Ship Done"), sequenceFlows(bpmn),

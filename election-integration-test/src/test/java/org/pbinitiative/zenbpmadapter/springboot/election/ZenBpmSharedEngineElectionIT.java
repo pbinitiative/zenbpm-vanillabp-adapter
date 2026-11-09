@@ -277,7 +277,7 @@ class ZenBpmSharedEngineElectionIT {
     @Test
     @DisplayName("The platform's election finds a workflow of the old id it holds no row and no hint of past the new id, which answers it does not know it, and a workflow started during the migration under the new id")
     void theElectionReachesTheOldIdPastTheNewOne() throws IOException {
-        // the adapter writes a start marker into every model it deploys, and the delivery of that
+        // the adapter writes a start listener into every model it deploys, and the delivery of that
         // marker writes the row which names the adapter id. A workflow started on the plain model
         // under the process id of the old id is one the application never heard start, as one
         // another client of the engine started

@@ -24,9 +24,7 @@ import org.w3c.dom.Node;
  * engine hands out as a job, through which the adapter hears that a workflow ended. The engine runs
  * no listener on an end event, so a marker is the only point at which the adapter can act before the
  * workflow ends, see decision 26 in the repository's DECISIONS.md. The start of a workflow is heard
- * through an execution listener instead, see {@link ZenBpmStartListeners}; this class still names
- * the start markers which earlier builds of the adapter wrote, because versions deployed with them
- * keep running and are served.
+ * through an execution listener instead, see {@link ZenBpmStartListeners}.
  * <p>
  * An end marker goes in front of every end event of the process itself and takes over the flows
  * which lead to it, so the end event is reached only once its job is completed; the end event keeps
@@ -53,21 +51,6 @@ public final class ZenBpmMarkerTasks {
      * The start of the id of every element the adapter writes into a model.
      */
     public static final String RESERVED_PREFIX = "vanillabp__";
-
-    /**
-     * The name the start report goes by where the configuration resolves a value of a task for it,
-     * such as its <code>job-timeout</code>, and in the messages about its job: the start listener,
-     * and the start marker of a version deployed by an earlier build.
-     */
-    public static final String START_MARKER_TASK = RESERVED_PREFIX
-            + "started";
-
-    /**
-     * The start of the id of a start marker, which the id of its start event follows, and of the
-     * job type of the start report.
-     */
-    public static final String STARTED = RESERVED_PREFIX
-            + "started__";
 
     /**
      * The name an end marker goes by where the configuration resolves a value of a task for it, such
@@ -98,33 +81,9 @@ public final class ZenBpmMarkerTasks {
     }
 
     /**
-     * The job type of the start report of a process, the start listener and the start marker of an
-     * older version alike: one per process, and the same whatever the name-clash-avoidance mode,
-     * because the id of the process is part of it, so no other process on the engine shares it.
-     *
-     * @param scopedBpmnProcessId The id under which the engine holds the process
-     * @return The job type
-     */
-    public static String startMarkerJobType(final String scopedBpmnProcessId) {
-        return STARTED + scopedBpmnProcessId;
-    }
-
-    /**
-     * The id of the start event a start marker follows.
-     *
-     * @param elementId The id of an element of the model
-     * @return The id of the start event, empty where the element is no start marker
-     */
-    public static Optional<String> startEventOf(final String elementId) {
-        if (!elementId.startsWith(STARTED) || (elementId.length() == STARTED.length())) {
-            return Optional.empty();
-        }
-        return Optional.of(elementId.substring(STARTED.length()));
-    }
-
-    /**
-     * The job type of the end markers of a process, built like that of its start markers, see
-     * {@link #startMarkerJobType(String)}.
+     * The job type of the end markers of a process: one per process, and the same whatever the
+     * name-clash-avoidance mode, because the id of the process is part of it, so no other process
+     * on the engine shares it.
      *
      * @param scopedBpmnProcessId The id under which the engine holds the process
      * @return The job type

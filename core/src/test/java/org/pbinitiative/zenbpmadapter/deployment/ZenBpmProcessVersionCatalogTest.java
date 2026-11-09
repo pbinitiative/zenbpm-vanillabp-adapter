@@ -6,7 +6,6 @@ package org.pbinitiative.zenbpmadapter.deployment;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,12 +13,8 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -223,7 +218,7 @@ class ZenBpmProcessVersionCatalogTest {
     }
 
     @Test
-    @DisplayName("What a workflow on an older version misses is what the deployed model carries and the older one lacks: the end markers, the start markers and the names mapped into a multi-instance body")
+    @DisplayName("What a workflow on an older version misses is what the deployed model carries and the older one lacks: the end markers, the start listeners and the names mapped into a multi-instance body")
     void whatOlderVersionsMissIsReadFromTheModels() throws JsonProcessingException {
         recordDeployed(deployed(TestWiring
                 .claiming("Orders")
@@ -325,19 +320,6 @@ class ZenBpmProcessVersionCatalogTest {
     }
 
     @Test
-    @DisplayName("An older version whose start markers report the starts the deployed version reports through listeners misses nothing")
-    void startMarkersOfAnOlderVersionMissNothing() throws JsonProcessingException {
-        final var withListeners = deployed(TestWiring.claiming("Orders"), TestStarts
-                .everyProcessStartingAWorkflow()
-                .listeningToTheEndOf("Orders"));
-        recordDeployed(withListeners);
-        engine.answers("GET", "/v1/process-definitions/9", 200, definition(9, 1, withStartMarkersInstead(
-                withListeners)));
-
-        assertNull(versions.whatOlderVersionsMiss("shop", "Orders"));
-    }
-
-    @Test
     @DisplayName("An older version which carries what the deployed one carries misses nothing")
     void anOlderVersionWhichLacksNothingMissesNothing() throws JsonProcessingException {
         final var withMarkers = deployed(TestWiring.claiming("Orders"), TestStarts
@@ -420,33 +402,6 @@ class ZenBpmProcessVersionCatalogTest {
             deploymentService.wireBpmn("shop", "wiring.bpmn", "Orders", model, context);
             return new String(ZenBpmModelWriter.bytesOf(model), StandardCharsets.UTF_8);
         }
-    }
-
-    // the model with the start markers an earlier build wrote where this one writes listeners: the
-    // listeners left out, and a marker task named after each start event they stood on
-    private static String withStartMarkersInstead(final String bpmn) {
-        final var startEvents = new ArrayList<String>();
-        final var listener = Pattern.compile(
-                "(?s)<bpmn:startEvent id=\"([^\"]+)\"[^>]*>\\s*<bpmn:extensionElements>\\s*<zenbpm:executionListeners>.*?</zenbpm:executionListeners>\\s*</bpmn:extensionElements>");
-        final var matcher = listener.matcher(bpmn);
-        final var withoutListeners = new StringBuilder();
-        while (matcher.find()) {
-            startEvents.add(matcher.group(1));
-            matcher.appendReplacement(withoutListeners, Matcher.quoteReplacement(matcher
-                    .group()
-                    .substring(0, matcher
-                            .group()
-                            .indexOf('>') + 1)));
-        }
-        matcher.appendTail(withoutListeners);
-        final var markers = startEvents
-                .stream()
-                .map("<bpmn:serviceTask id=\"vanillabp__started__%s\" />"::formatted)
-                .collect(Collectors.joining());
-        assertFalse(startEvents.isEmpty(), bpmn);
-        return withoutListeners
-                .toString()
-                .replaceFirst("</bpmn:process>", Matcher.quoteReplacement("%s</bpmn:process>".formatted(markers)));
     }
 
     private static String definition(

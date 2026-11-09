@@ -45,7 +45,7 @@ import io.vanillabp.spi.process.ProcessService;
 /**
  * A booted Spring Boot application under <code>message-start-lookup: scan</code>, against the
  * pinned engine: the start warns about the lookup, its bound and what it cannot do, and a start by a
- * message which is sent again after its answer was lost, before the start marker wrote the start
+ * message which is sent again after its answer was lost, before the start report wrote the start
  * row, publishes nothing a second time, because the probe asked before the start is sent again
  * finds the first workflow among the instances of the process by its id variable.
  * <p>
@@ -53,7 +53,7 @@ import io.vanillabp.spi.process.ProcessService;
  * set to <code>scan</code> and two seconds of <code>vanillabp.outbox.attempt-frequency</code>, so a
  * failed start is sent again soon. The adapter reaches the engine through a proxy, which loses the
  * answer to the first publication and refuses every read of one instance while the case runs, so
- * the start marker cannot report the workflow and no start row exists.
+ * the start report cannot report the workflow and no start row exists.
  */
 @ExtendWith(SuppressOutputExtension.class)
 @Testcontainers(disabledWithoutDocker = true)
@@ -90,7 +90,7 @@ class ZenBpmMessageStartScanIT {
     }
 
     @Test
-    @DisplayName("Under message-start-lookup scan, a start by a message sent again after its answer was lost, before its start marker wrote the start row, publishes nothing a second time: the probe finds the first workflow by its id variable, and the start warned about the lookup")
+    @DisplayName("Under message-start-lookup scan, a start by a message sent again after its answer was lost, before its start report wrote the start row, publishes nothing a second time: the probe finds the first workflow by its id variable, and the start warned about the lookup")
     void scanFindsTheWorkflowOfARedispatchedStart(final CapturedOutput output) {
         final var postcardId = "postcard-%s".formatted(UUID.randomUUID());
         PROXY.refuse(RefusingEngineProxy.INSTANCE_READ, 502, RefusingEngineProxy.ALWAYS);

@@ -20,6 +20,7 @@ import org.pbinitiative.zenbpmadapter.client.ZenBpmClientFactory.WorkflowModuleS
 import org.pbinitiative.zenbpmadapter.model.ZenBpmBpmnModel;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmCorrelationKeys;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmMarkerTasks;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmStartListeners;
 
 import io.vanillabp.integration.adapter.spi.NameClashAvoidanceSupport.ModelIdentifier;
 import io.vanillabp.spi.service.BpmsStartTrigger;
@@ -426,9 +427,8 @@ public final class ZenBpmProcessingContext {
      * @param reportsItsStart Whether the start of one of its instances is the start of a workflow
      *            somebody listens to: <code>false</code> for a called process
      * @param reportsItsEnd Whether the application wants to hear about the end of its workflows
-     * @param startReports The start events whose start the deployed model reports, through the
-     *            start listener of this build or the start marker of an older one, each with what
-     *            triggers it, see {@link org.pbinitiative.zenbpmadapter.model.ZenBpmStartListeners};
+     * @param startReports The start events whose start the deployed model reports through its
+     *            start listener, each with what triggers it, see {@link org.pbinitiative.zenbpmadapter.model.ZenBpmStartListeners};
      *            empty where the model reports none, which it does where the process starts no
      *            workflow of its own, or where the module brings no model for it
      * @param endMarkers The end events the deployed model gives an end marker, each with how much of
@@ -472,7 +472,7 @@ public final class ZenBpmProcessingContext {
             if (startReports.isEmpty()) {
                 return Optional.empty();
             }
-            return Optional.of(ZenBpmMarkerTasks.startMarkerJobType(scopedBpmnProcessId));
+            return Optional.of(ZenBpmStartListeners.jobTypeOf(scopedBpmnProcessId));
         }
 
         /**

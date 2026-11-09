@@ -488,7 +488,7 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                 .workflowTaskWiring()
                 .isClaimedByAWorkflowService(workflowModuleId, bpmnProcessId);
         if (firstPreparation) {
-            ZenBpmUnsupportedConstructs.check(workflowModuleId, model, claimed, ZenBpmMarkerTasks.startMarkerJobType(
+            ZenBpmUnsupportedConstructs.check(workflowModuleId, model, claimed, ZenBpmStartListeners.jobTypeOf(
                     collaborators
                             .scoping()
                             .scopedProcessId(workflowModuleId, bpmnProcessId, adapterId)));
@@ -740,9 +740,6 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
             }
             final var file = "BPMN file '%s' of workflow module '%s' (process '%s')".formatted(model.filename(),
                     workflowModuleId, bpmnProcessId);
-            ZenBpmMarkerTags.refuseATagAMarkerVersionCarries(factory, workflowModuleId, file, collaborators
-                    .scoping()
-                    .scopedProcessId(workflowModuleId, bpmnProcessId, adapterId), model);
             final var resource = answerTo(file, () -> rest.deployBpmn(ZenBpmModelWriter.bytesOf(model)));
             final var definition = answerTo(file, () -> rest.processDefinition(resource.key()));
             if (!resource.created()) {
@@ -1055,9 +1052,9 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                     refuseAnotherJobTimeoutOfASharedType(jobType,
                             new ModuleJobTimeout(workflowModuleId, bpmnProcessId, taskDefinition, jobTimeout));
                 });
-        // a type which no start marker gives the declared process is not subscribed, so a timeout
+        // a type which no start listener gives the declared process is not subscribed, so a timeout
         // recorded for it is never read
-        recordTheJobTimeoutOfTheStartMarkers(workflowModuleId, bpmnProcessId, ZenBpmMarkerTasks.startMarkerJobType(
+        recordTheJobTimeoutOfTheStartReports(workflowModuleId, bpmnProcessId, ZenBpmStartListeners.jobTypeOf(
                 declared.scopedBpmnProcessId()), context);
         recordTheJobTimeoutOfTheEndMarkers(workflowModuleId, bpmnProcessId, ZenBpmMarkerTasks.endMarkerJobType(
                 declared.scopedBpmnProcessId()), context);
@@ -1078,7 +1075,7 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
         final ZenBpmBpmnModel model,
         final ZenBpmProcessingContext context
     ) {
-        final var jobType = ZenBpmMarkerTasks.startMarkerJobType(scopedProcessId);
+        final var jobType = ZenBpmStartListeners.jobTypeOf(scopedProcessId);
         ZenBpmStartListeners.write(model, jobType);
         if (!model
                 .messageStarts()
@@ -1087,7 +1084,7 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                     .workflowTaskWiring()
                     .resolveWorkflowAggregateIdName(workflowModuleId, bpmnProcessId));
         }
-        recordTheJobTimeoutOfTheStartMarkers(workflowModuleId, bpmnProcessId, jobType, context);
+        recordTheJobTimeoutOfTheStartReports(workflowModuleId, bpmnProcessId, jobType, context);
         final var startReports = new LinkedHashMap<String, BpmsStartTrigger.Kind>();
         model
                 .startEvents()
@@ -1096,7 +1093,7 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
     }
 
     // see decision 52 in the repository's DECISIONS.md: asked once the wiring of the process was
-    // validated, as the start markers are, because only then does the core answer no for a called
+    // validated, as the start listeners are, because only then does the core answer no for a called
     // process; the type is subscribed and its timeout recorded whatever this model gets, for the
     // markers of older versions
     private static Map<String, ZenBpmMarkerTasks.Ending> writeTheEndMarkers(
@@ -1116,14 +1113,15 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                 ZenBpmMarkerTasks.END_MARKER_TASK), bpmnProcessId, ZenBpmMarkerTasks.END_MARKER_TASK, adapterId);
     }
 
-    private void recordTheJobTimeoutOfTheStartMarkers(
+    private void recordTheJobTimeoutOfTheStartReports(
         final String workflowModuleId,
         final String bpmnProcessId,
         final String jobType,
         final ZenBpmProcessingContext context
     ) {
         context.recordJobTimeout(jobType, jobTimeouts.jobTimeoutFor(workflowModuleId, bpmnProcessId,
-                ZenBpmMarkerTasks.START_MARKER_TASK), bpmnProcessId, ZenBpmMarkerTasks.START_MARKER_TASK, adapterId);
+                ZenBpmStartListeners.START_REPORT_TASK), bpmnProcessId, ZenBpmStartListeners.START_REPORT_TASK,
+                adapterId);
     }
 
     private boolean reportsItsStart(
@@ -1299,14 +1297,14 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
         final var what = switch (lookup) {
             case START_ROW -> """
                     startWorkflowByMessage starts them, and the workflow it starts is found through the instance \
-                    key its start marker writes into the start row of the aggregate. Before the marker ran, in an \
+                    key its start report writes into the start row of the aggregate. Before the report ran, in an \
                     application without a delivery log, and once the row is removed, it is not found, and a start \
                     sent again after its answer was lost may start a second workflow; '%s' finds a running one in \
                     those cases as well. Once it ended, it is answered as unknown to the engine, which the \
                     platform's contract for adapters does not allow.""".formatted(MessageStartLookup.SCAN.configured());
             case SCAN -> """
                     startWorkflowByMessage starts them, and the workflow it starts is found through the instance \
-                    key its start marker writes into the start row of the aggregate, and where the row does not \
+                    key its start report writes into the start row of the aggregate, and where the row does not \
                     know it, by reading their instances. Once it ended, it is answered as unknown to the engine, \
                     which the platform's contract for adapters does not allow.""";
             case REFUSE -> """

@@ -337,7 +337,7 @@ public final class TestCollaborators {
      * @param adapterId The adapter id they are handed to
      * @param scoping The platform's name-clash scoping, as the test wants it to answer
      * @param workflowTaskInvoker The platform's core as a job handler calls it
-     * @param bpmsInitiatedStartInvoker The platform's core as the handler of a start marker calls it
+     * @param bpmsInitiatedStartInvoker The platform's core as the handler of a start listener calls it
      * @return The collaborators
      */
     public static AdapterCollaborators withInvokers(
@@ -358,7 +358,7 @@ public final class TestCollaborators {
      * @param adapterId The adapter id they are handed to
      * @param scoping The platform's name-clash scoping, as the test wants it to answer
      * @param workflowTaskInvoker The platform's core as a job handler calls it
-     * @param bpmsInitiatedStartInvoker The platform's core as the handler of a start marker calls it
+     * @param bpmsInitiatedStartInvoker The platform's core as the handler of a start listener calls it
      * @param workflowEndedInvoker The platform's core as the handler of an end marker calls it
      * @return The collaborators
      */

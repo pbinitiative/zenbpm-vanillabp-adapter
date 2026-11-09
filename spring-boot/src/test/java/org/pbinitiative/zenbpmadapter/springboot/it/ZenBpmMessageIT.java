@@ -65,7 +65,7 @@ import io.vanillabp.spi.process.ProcessService;
  * application calls; and a publication nothing ever waits for is blocked once
  * <code>vanillabp.outbox.wait-for-visibility-at-most</code> ran out. A workflow a message started,
  * under the default <code>message-start-lookup: start-row</code>, is found through the start row
- * its start marker wrote, so a correlation reaches it.
+ * its start report wrote, so a correlation reaches it.
  * <p>
  * The application {@link MessageItApplication} runs with <code>message-it.yaml</code>, the default
  * <code>workflow-visibility-timeout</code> of two seconds and fifteen seconds of
@@ -298,7 +298,7 @@ class ZenBpmMessageIT {
     }
 
     @Test
-    @DisplayName("Under the default message-start-lookup start-row, a workflow a message started is found through the start row its marker wrote: the row holds the key of the instance, which carries no business key, the marker wrote nothing into it, a correlation reaches the workflow, and the start named the process a message starts")
+    @DisplayName("Under the default message-start-lookup start-row, a workflow a message started is found through the start row its start report wrote: the row holds the key of the instance, which carries no business key, the start report wrote nothing into it, a correlation reaches the workflow, and the start named the process a message starts")
     void aMessageStartedWorkflowIsFoundThroughItsStartRow(final CapturedOutput output) {
         final var postcardId = "postcard-%s".formatted(UUID.randomUUID());
 

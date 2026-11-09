@@ -136,7 +136,7 @@ class ZenBpmDeploymentServiceIT {
     @Test
     @DisplayName("A version-1 model which carries every key the adapter would write reaches the engine byte for byte under none")
     void aVersion1ModelDeploysByteForByte() {
-        // a process which starts a workflow of its own gets start markers, which the file does not
+        // a process which starts a workflow of its own gets start listeners, which the file does not
         // carry, so the process is a called one here
         final var deploymentService = deploymentService(NameClashAvoidance.NONE, TestWiring.claiming("Version1"),
                 TestStarts

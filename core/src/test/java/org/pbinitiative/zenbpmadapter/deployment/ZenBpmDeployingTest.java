@@ -586,14 +586,14 @@ class ZenBpmDeployingTest {
         final var what = switch (lookup) {
             case START_ROW -> """
                     startWorkflowByMessage starts them, and the workflow it starts is found through the instance key \
-                    its start marker writes into the start row of the aggregate. Before the marker ran, in an \
+                    its start report writes into the start row of the aggregate. Before the report ran, in an \
                     application without a delivery log, and once the row is removed, it is not found, and a start \
                     sent again after its answer was lost may start a second workflow; 'scan' finds a running one in \
                     those cases as well. Once it ended, it is answered as unknown to the engine, which the platform's \
                     contract for adapters does not allow.""";
             case SCAN -> """
                     startWorkflowByMessage starts them, and the workflow it starts is found through the instance key \
-                    its start marker writes into the start row of the aggregate, and where the row does not know it, \
+                    its start report writes into the start row of the aggregate, and where the row does not know it, \
                     by reading their instances. Once it ended, it is answered as unknown to the engine, which the \
                     platform's contract for adapters does not allow.""";
             case REFUSE -> """

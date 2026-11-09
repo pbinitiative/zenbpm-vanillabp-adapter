@@ -323,19 +323,16 @@ class ZenBpmMarkerTasksTest {
     }
 
     @Test
-    @DisplayName("The job types of the markers carry the process as the engine knows it, and the start and the end event are read back from a marker's id")
-    void theJobTypeAndTheStartEventOfAMarker() {
+    @DisplayName("The job types of the end markers and the start listeners carry the process as the engine knows it, and the end event is read back from an end marker's id")
+    void theJobTypesAndTheEndEventOfAMarker() {
         assertAll(
                 () -> assertEquals("vanillabp__ended__shop__Orders", ZenBpmMarkerTasks.endMarkerJobType(
                         "shop__Orders")),
                 () -> assertEquals(Optional.of("Shipped"), ZenBpmMarkerTasks.endEventOf("vanillabp__ended__Shipped")),
                 () -> assertEquals(Optional.empty(), ZenBpmMarkerTasks.endEventOf("vanillabp__ended__")),
                 () -> assertEquals(Optional.empty(), ZenBpmMarkerTasks.endEventOf("vanillabp__started__Plain")),
-                () -> assertEquals("vanillabp__started__shop__Orders", ZenBpmMarkerTasks.startMarkerJobType(
-                        "shop__Orders")),
-                () -> assertEquals(Optional.of("Plain"), ZenBpmMarkerTasks.startEventOf("vanillabp__started__Plain")),
-                () -> assertEquals(Optional.empty(), ZenBpmMarkerTasks.startEventOf("vanillabp__started__")),
-                () -> assertEquals(Optional.empty(), ZenBpmMarkerTasks.startEventOf("Weigh")));
+                () -> assertEquals("vanillabp__started__shop__Orders", ZenBpmStartListeners.jobTypeOf(
+                        "shop__Orders")));
     }
 
     @Test

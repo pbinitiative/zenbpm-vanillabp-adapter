@@ -81,7 +81,7 @@ import lombok.extern.slf4j.Slf4j;
  * engine, and published in phase two, where a publication nothing waits for yet is handed back to
  * the outbox, see {@link ZenBpmMessageCorrelation}. A start by a message is checked the same way
  * and published without a correlation key, and the engine names no instance it started, so its
- * start marker reports the workflow, see {@link ZenBpmMessageStart}. Under
+ * start report reports the workflow, see {@link ZenBpmMessageStart}. Under
  * <code>message-start-lookup: scan</code> the probes for a workflow read the instances of the
  * processes a message starts where nothing else finds the workflow, see
  * {@link ZenBpmMessageStartScan}.
@@ -595,7 +595,7 @@ public class ZenBpmProcessService<A> implements MigratableProcessService<A> {
     }
 
     /**
-     * The BPMN of a definition as the engine holds it, the markers the adapter wrote included, see
+     * The BPMN of a definition as the engine holds it, the listeners and markers the adapter wrote included, see
      * {@link ZenBpmWorkflowViewer}.
      *
      * @param workflowModuleId The workflow module

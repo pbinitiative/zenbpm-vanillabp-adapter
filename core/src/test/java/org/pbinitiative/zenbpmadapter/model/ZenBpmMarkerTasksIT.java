@@ -54,7 +54,7 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 @Testcontainers(disabledWithoutDocker = true)
 class ZenBpmMarkerTasksIT {
 
-    private static final String JOB_TYPE = ZenBpmMarkerTasks.startMarkerJobType("Orders");
+    private static final String JOB_TYPE = ZenBpmStartListeners.jobTypeOf("Orders");
 
     private static final String END_JOB_TYPE = ZenBpmMarkerTasks.endMarkerJobType("Orders");
 
@@ -147,7 +147,7 @@ class ZenBpmMarkerTasksIT {
         final String endEvent,
         final boolean rejected
     ) {
-        final var started = startedPastItsStartMarker(endEvent, rejected, false);
+        final var started = startedPastItsStartListener(endEvent, rejected, false);
 
         final var marker = eventually(() -> activeJobOf(started, END_JOB_TYPE));
         final var whileItWaits = rest
@@ -168,7 +168,7 @@ class ZenBpmMarkerTasksIT {
     @Test
     @DisplayName("At an error end event which nothing catches, which gets no marker, the engine raises an incident, and the instance stays active with no token left")
     void anUncaughtErrorEndEventRaisesAnIncident() {
-        final var started = startedPastItsStartMarker("Lost", false, true);
+        final var started = startedPastItsStartListener("Lost", false, true);
 
         final var incident = eventually(() -> Optional
                 .of(ENGINE.json("/v1/process-instances/%d/incidents".formatted(started)))
@@ -197,7 +197,7 @@ class ZenBpmMarkerTasksIT {
 
     // started by a request and taken past its start listener and its task, so it goes on to the end
     // event the variables lead to
-    private static long startedPastItsStartMarker(
+    private static long startedPastItsStartListener(
         final String endEvent,
         final boolean rejected,
         final boolean lost

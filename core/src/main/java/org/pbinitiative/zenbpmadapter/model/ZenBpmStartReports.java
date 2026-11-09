@@ -4,34 +4,18 @@
  */
 package org.pbinitiative.zenbpmadapter.model;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.function.Predicate;
+
+import org.w3c.dom.Element;
 
 /**
- * Which start events of a model report the start of a workflow, and how: through the start
- * listener this build writes, see {@link ZenBpmStartListeners}, or through the start marker an
- * earlier build wrote, see {@link ZenBpmMarkerTasks}. Both are served under one job type, so a
- * version of either shape the engine still holds is served alike, see decision 70 in the
- * repository's DECISIONS.md.
+ * Which start events of a model, as the engine holds it or as this start deploys it, report the
+ * start of a workflow: those which carry the start listener, see {@link ZenBpmStartListeners} and
+ * decision 70 in the repository's DECISIONS.md.
  */
 public final class ZenBpmStartReports {
-
-    /**
-     * How a start event reports the start of a workflow.
-     */
-    public enum How {
-
-        /**
-         * An <code>end</code> execution listener on the start event.
-         */
-        LISTENER,
-
-        /**
-         * A start marker task behind the start event.
-         */
-        MARKER
-
-    }
 
     private ZenBpmStartReports() {
     }
@@ -39,37 +23,16 @@ public final class ZenBpmStartReports {
     /**
      * The start events of the process itself which report their start under a job type.
      *
-     * @param model The model, as the engine holds it or as this start deploys it
+     * @param model The model
      * @param jobType The job type of the process's start reports, see
-     *            {@link ZenBpmMarkerTasks#startMarkerJobType(String)}
-     * @return The start events by id, in the order of the model, each with how it reports; a start
-     *         event which carries both is taken for a listener
+     *            {@link ZenBpmStartListeners#jobTypeOf(String)}
+     * @return The ids of the start events, in the order of the model
      */
-    public static Map<String, How> of(
+    public static Set<String> of(
         final ZenBpmBpmnModel model,
         final String jobType
     ) {
-        final var elements = ZenBpmInputMappings.elementsById(model.document());
-        final var markerTasks = model
-                .tasks()
-                .stream()
-                .filter(task -> jobType.equals(task.taskDefinition()))
-                .map(task -> task.activityId())
-                .toList();
-        final var reports = new LinkedHashMap<String, How>();
-        for (final var startEvent : model.startEvents()) {
-            final var id = startEvent.elementId();
-            if (ZenBpmModelReader
-                    .executionListenersOf(elements.get(id))
-                    .stream()
-                    .anyMatch(listener -> ZenBpmStartListeners.EVENT_TYPE.equals(listener.getAttribute(
-                            "eventType")) && jobType.equals(listener.getAttribute("type")))) {
-                reports.put(id, How.LISTENER);
-            } else if (markerTasks.contains(ZenBpmMarkerTasks.STARTED + id)) {
-                reports.put(id, How.MARKER);
-            }
-        }
-        return reports;
+        return reporting(model, jobType::equals);
     }
 
     /**
@@ -81,18 +44,32 @@ public final class ZenBpmStartReports {
      * @return Whether one start event reports its start
      */
     public static boolean reportsAStart(final ZenBpmBpmnModel model) {
+        return !reporting(model, type -> type.startsWith(ZenBpmStartListeners.JOB_TYPE_PREFIX)).isEmpty();
+    }
+
+    private static Set<String> reporting(
+        final ZenBpmBpmnModel model,
+        final Predicate<String> type
+    ) {
         final var elements = ZenBpmInputMappings.elementsById(model.document());
-        return model
-                .startEvents()
-                .stream()
-                .anyMatch(startEvent -> elements
-                        .containsKey(ZenBpmMarkerTasks.STARTED + startEvent.elementId()) || ZenBpmModelReader
-                                .executionListenersOf(elements.get(startEvent.elementId()))
-                                .stream()
-                                .anyMatch(listener -> ZenBpmStartListeners.EVENT_TYPE.equals(listener.getAttribute(
-                                        "eventType")) && listener
-                                                .getAttribute("type")
-                                                .startsWith(ZenBpmMarkerTasks.STARTED)));
+        final var reporting = new LinkedHashSet<String>();
+        for (final var startEvent : model.startEvents()) {
+            if (ZenBpmModelReader
+                    .executionListenersOf(elements.get(startEvent.elementId()))
+                    .stream()
+                    .anyMatch(listener -> isAStartReport(listener, type))) {
+                reporting.add(startEvent.elementId());
+            }
+        }
+        return reporting;
+    }
+
+    private static boolean isAStartReport(
+        final Element listener,
+        final Predicate<String> type
+    ) {
+        return ZenBpmStartListeners.EVENT_TYPE.equals(listener.getAttribute("eventType")) && type.test(listener
+                .getAttribute("type"));
     }
 
 }

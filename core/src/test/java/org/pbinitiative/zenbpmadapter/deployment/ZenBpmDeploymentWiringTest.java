@@ -36,6 +36,7 @@ import org.pbinitiative.zenbpmadapter.client.ZenBpmClientRegistry;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmBpmnModel;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmMarkerTasks;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmModelReader;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmStartListeners;
 import org.pbinitiative.zenbpmadapter.wiring.ZenBpmRetryBackoffResolver;
 import org.w3c.dom.Element;
 
@@ -748,7 +749,7 @@ class ZenBpmDeploymentWiringTest {
     }
 
     private static Duration jobTimeoutOf(final String taskDefinition) {
-        if (ZenBpmMarkerTasks.START_MARKER_TASK.equals(taskDefinition)) {
+        if (ZenBpmStartListeners.START_REPORT_TASK.equals(taskDefinition)) {
             return Duration.ofSeconds(30);
         }
         if (ZenBpmMarkerTasks.END_MARKER_TASK.equals(taskDefinition)) {

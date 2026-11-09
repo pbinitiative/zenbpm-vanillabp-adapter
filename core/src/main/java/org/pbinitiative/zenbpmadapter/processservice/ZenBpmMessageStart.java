@@ -39,7 +39,7 @@ import lombok.extern.slf4j.Slf4j;
  * <b>Phase two</b> publishes the message under the name the engine holds it by, without a
  * correlation key, with the values the aggregate shares and its id, as a start by request sends
  * them. The engine answers without the key of the instance it started, so nothing is reported to
- * the core here: the start marker behind the message start event reports the key, which the core
+ * the core here: the start listener of the message start event reports the key, which the core
  * writes into the start row of the aggregate. The engine loses starts when it takes two messages of
  * one start event at the same moment: some it answers <code>201</code> and starts nothing, others
  * <code>404</code>. So this node publishes the start messages of one name one after the other. A
@@ -167,7 +167,7 @@ final class ZenBpmMessageStart<A> {
                 ZenBPM adapter '%s' does not start workflow '%s' of workflow module '%s' by message '%s': %s is \
                 '%s'. ZenBPM gives a workflow it starts by a message no business key, and none can be set \
                 afterwards (a gap of the engine which GAPS.md of zenbpm-vanillabp-adapter lists), so the adapter \
-                finds such a workflow only through the instance key its start marker writes into the start row \
+                finds such a workflow only through the instance key its start report writes into the start row \
                 of the aggregate. Set the key to '%s', the default, to start it and find it that way, or to \
                 '%s' to find a running one also where the start row does not know it yet."""
                 .formatted(adapterId, request.bpmnProcessId(), request.workflowModuleId(), request.messageName(),

@@ -16,7 +16,7 @@ import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartResu
 import io.vanillabp.integration.adapter.spi.workflowstart.BpmsInitiatedStartSpec;
 
 /**
- * The platform's core as the handler of a start marker calls it: it writes down what it was told
+ * The platform's core as the handler of a start listener calls it: it writes down what it was told
  * and answers each start the way a test chose, by default as for a workflow which carries no name,
  * whose aggregate <code>order-1</code> the application built. Every other call fails the test.
  */

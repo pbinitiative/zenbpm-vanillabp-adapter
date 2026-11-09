@@ -97,9 +97,7 @@ Nothing is asked of you.
 The engine runs one execution listener, an `end` listener on a start event of the process itself,
 and nothing tells a client that a workflow ended. So the adapter writes a start listener on every
 start event of the top-level process which starts a workflow of its own, and serves its job before
-the workflow goes on (`ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`). A version an
-earlier build deployed carries a start marker task behind the start event instead, which is served
-alike (`ZenBpmLifecycleIT#aStartAtTheMarkerOfAnOlderVersionGetsAnAggregate`). Where your
+the workflow goes on (`ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`). Where your
 application listens to the end of a workflow, the adapter writes an end marker in front of every
 none, message and terminate end event of the top-level process (`ZenBpmLifecycleIT#theEndOfAWorkflowIsReportedWithItsEndEvent`,
 [decision 52](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/DECISIONS.md#52-the-end-marker-reports-an-end-only-where-nothing-else-of-the-workflow-runs-and-no-error-end-event-gets-one)). A
@@ -347,11 +345,7 @@ a new tag, also where only your methods changed, because the adapter writes list
 mappings into the model it deploys (`ZenBpmProcessVersionIT#aTagAnotherVersionCarriesIsRefused`). A model deployed
 again with the tag and the content of an older version gets that older version back, while new
 workflows would start on the newest one, so that start ends naming both versions and the fix
-(`ZenBpmProcessVersionIT#aRolledBackTaggedModelEndsTheStart`). A version deployed by an adapter build
-which wrote start markers holds its tag against this build, which writes an execution listener
-instead: a model under that tag is refused before the engine sees it, with a message which says so
-and asks for a new tag (`ZenBpmMarkerTagsTest#aTagAMarkerVersionCarriesIsRefused`,
-`ZenBpmProcessVersionIT#aTagAMarkerVersionCarriesAsksForANewTag`).
+(`ZenBpmProcessVersionIT#aRolledBackTaggedModelEndsTheStart`).
 [README: Versions of a process](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#versions-of-a-process)
 
 ### GAPS 33: The history keeps no state of an element
