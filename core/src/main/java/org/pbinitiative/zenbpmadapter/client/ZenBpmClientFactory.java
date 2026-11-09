@@ -109,8 +109,6 @@ public class ZenBpmClientFactory implements AutoCloseable {
      */
     private volatile EngineStatus engineStatusAtStart;
 
-    private volatile RuntimeException engineStatusFailureAtStart;
-
     /**
      * Whether {@link #close()} began. Guarded by <code>this</code>.
      */
@@ -378,16 +376,6 @@ public class ZenBpmClientFactory implements AutoCloseable {
     }
 
     /**
-     * Why the engine did not say what it runs when {@link ZenBpmEnvironmentInfo} asked it at
-     * startup.
-     *
-     * @return The failure of the read; empty before the engine was asked or where it answered
-     */
-    public Optional<RuntimeException> engineStatusFailureAtStart() {
-        return Optional.ofNullable(engineStatusFailureAtStart);
-    }
-
-    /**
      * Registers the hook which stops a workflow module whose job types are subscribed now. The
      * module registers it before it subscribes, so a refusal leaves nothing subscribed.
      *
@@ -482,16 +470,6 @@ public class ZenBpmClientFactory implements AutoCloseable {
         if (environmentLogged.compareAndSet(false, true)) {
             engineStatusAtStart = logging.get();
         }
-    }
-
-    /**
-     * Keeps why the engine did not say what it runs, for the deployment which asks for its
-     * features, see {@link ZenBpmEngineFeatures}.
-     *
-     * @param failure The failure of the read of <code>GET /system/status</code>
-     */
-    void statusUnreadableAtStart(final RuntimeException failure) {
-        engineStatusFailureAtStart = failure;
     }
 
     private void requireConfigured() {

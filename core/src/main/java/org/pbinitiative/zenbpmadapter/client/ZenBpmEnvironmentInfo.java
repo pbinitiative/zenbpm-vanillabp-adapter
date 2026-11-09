@@ -86,7 +86,6 @@ public final class ZenBpmEnvironmentInfo {
                     .rest()
                     .status();
         } catch (final RuntimeException e) {
-            factory.statusUnreadableAtStart(e);
             findings.warn(StartupTopic.INFRASTRUCTURE, scope,
                     """
                             The engine at %s did not say which version it runs: %s. So it is unknown whether it runs engine \

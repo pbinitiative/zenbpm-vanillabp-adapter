@@ -177,18 +177,6 @@ class ZenBpmRestClientTest {
     }
 
     @Test
-    @DisplayName("The status names the features the engine lists, in its order, and a feature named null names nothing")
-    void theStatusNamesTheFeatures() {
-        engine.answers("GET", "/system/status", 200, """
-                {"git": {"commitId": "0123456789ab"}, "build": {"version": "v1.9.0"}, "nodes": {"zen-1": {}},
-                 "features": ["second", null, "first"]}""");
-
-        assertEquals(Optional.of(List.of("second", "first")), client
-                .status()
-                .features());
-    }
-
-    @Test
     @DisplayName("The status names version, shortened commit and the node ids, sorted")
     void theStatusNamesVersionCommitAndNodes() {
         engine.answers("GET", "/system/status", 200, """
@@ -201,7 +189,7 @@ class ZenBpmRestClientTest {
                   "nodes": {"zen-2": {"id": "zen-2"}, "zen-1": {"id": "zen-1"}}
                 }""");
 
-        assertEquals(new EngineStatus("v1.8.0", "0123456789ab", List.of("zen-1", "zen-2"), Optional.empty()),
+        assertEquals(new EngineStatus("v1.8.0", "0123456789ab", List.of("zen-1", "zen-2")),
                 client.status());
     }
 

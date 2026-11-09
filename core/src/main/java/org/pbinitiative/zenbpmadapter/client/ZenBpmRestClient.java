@@ -202,14 +202,7 @@ public class ZenBpmRestClient implements AutoCloseable {
             final var commit = status
                     .git()
                     .commitId();
-            // a feature the engine names as null names nothing
-            final var features = Optional
-                    .ofNullable(status.features())
-                    .map(listed -> listed
-                            .stream()
-                            .filter(Objects::nonNull)
-                            .toList());
-            return new EngineStatus(version, commit, nodes, features);
+            return new EngineStatus(version, commit, nodes);
         });
     }
 

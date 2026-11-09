@@ -15,7 +15,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.stream.Collectors;
 
 import org.pbinitiative.zenbpmadapter.test.EngineUnderTest;
 
@@ -82,21 +81,6 @@ public final class FakeEngine implements AutoCloseable {
         return EngineUnderTest
                 .pinnedCommit()
                 .substring(0, 12);
-    }
-
-    /**
-     * The features the engine this build runs against lists in <code>features</code> of
-     * <code>GET /system/status</code>, as that member of a status: the features the adapter
-     * requires. A status carrying them stands for the engine the adapter was tested with, so its
-     * deployment is not refused, for the reason {@link #pinnedCommitAsReported()} gives.
-     *
-     * @return E.g. <code>"features": ["executionListener.startEventEnd"]</code>
-     */
-    public static String pinnedFeaturesAsListed() {
-        return "\"features\": [%s]".formatted(ZenBpmEngineFeatures.REQUIRED
-                .stream()
-                .map("\"%s\""::formatted)
-                .collect(Collectors.joining(", ")));
     }
 
     /**
