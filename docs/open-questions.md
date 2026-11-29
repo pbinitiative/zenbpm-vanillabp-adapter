@@ -121,6 +121,13 @@ timer) and precedes every end event (decision 26, which supersedes decision 5), 
 now expects to hear about every start of a workflow. `TERMINATED` no longer exists: a workflow ends
 `COMPLETED` or `CANCELED`, and one cancelled at the engine still reports nothing.
 
+**2026-11-29:** the engine runs execution listeners in the XML shape of Camunda 8
+(pbinitiative/zenbpm#913, merged 2026-11-21): `start` and `end` on job tasks and message throw
+events, `end` on the start events of the process itself. The adapter reports the start of a
+workflow through an `end` listener of its own instead of a start marker (decision 70, epic E14).
+The end of an instance, its cancellation and the user-task lifecycle still have no notification,
+so the end markers stay (decision 52) and so does GAPS 9.
+
 ### 6. Can a message publication refuse the fallback to a start subscription, and can messages be buffered?
 
 **Found.** `publishCorrelatedMessageByName` falls back from an unmatched correlation key to a
@@ -205,6 +212,11 @@ the wiki's Deviations page.
 
 **2026-10-15:** decision 26 replaces decision 5 and puts a marker after every start event of the
 top-level process, not only after timer starts, so the model gains one task per start event as well.
+
+**2026-11-29:** the start markers are gone. The start is reported by an execution listener on each
+start event, which adds no element, flow or shape (decision 70, epic E14), so the diagram the engine
+holds is the one the modeller drew apart from the end markers, which stay until the engine runs a
+listener on the end of a process.
 
 ### 12. `message-start-lookup: scan` as an opt-in
 

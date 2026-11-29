@@ -139,6 +139,17 @@ the renewed subscription would make the lock per name of decision 47 unnecessary
   of at the next delivery of the same workflow or at the workflow's end, where S6.1.3 and the core
   derive it today (platform decision 73). Decision 26 superseded.
 
+*Built in part, 2026-11-29.* The start half of (b) landed in the engine in another shape: execution
+listeners in the model, in the XML shape of Camunda 8, instead of a subscription
+(pbinitiative/zenbpm#913, merged 2026-11-21 as `1508d552`; the engine story is
+[`../engine-enablement/E13.6-execution-listeners.md`](../engine-enablement/E13.6-execution-listeners.md)).
+Its adapter twin is [E14](epic-14-execution-listeners.md): the start of a workflow is reported by an
+`end` listener the adapter writes on each start event, so the start marker is gone (decision 70,
+which supersedes decision 26 in part and decision 44). The start still costs one job, so "a start
+and an end cost no job any more" does not hold for the start. Parts (a) and (c), the end of an
+instance, `terminated` and the cancellation of active jobs stay open; the end markers of decision 52
+stay, and so does GAPS 9.
+
 ## E13.7 Multi-instance variables
 
 - [ ] **Engine:** every iteration's child instance gets `loopCounter` (1-based, as Camunda) and

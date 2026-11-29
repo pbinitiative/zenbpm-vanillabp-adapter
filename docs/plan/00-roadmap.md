@@ -17,6 +17,7 @@
 | E11 | Operations and hardening | metrics, the election with two ids and next to another BPMS, native image, coverage at the rule | [epic-11-operations-and-hardening.md](epic-11-operations-and-hardening.md) |
 | E12 | Documentation and release | wiki, README, decision log, blueprints profile, Renovate preset, first publication | [epic-12-documentation-and-release.md](epic-12-documentation-and-release.md) |
 | E13 | Engine enablement | the engine changes which turn nine `PARTIAL` rows into `SUPPORTED`, each with the adapter story consuming it | [epic-13-engine-enablement.md](epic-13-engine-enablement.md) |
+| E14 | Execution listeners | the start of a workflow is reported by an execution listener instead of a start marker, the listeners a model brings are checked as the engine checks them, a claimed process brings none the engine runs, and a listener's job is never taken for a task | [epic-14-execution-listeners.md](epic-14-execution-listeners.md) |
 
 ## Milestones
 
@@ -43,6 +44,8 @@ E13.3 landed as well (2026-10-12, commit bc3384b3, inside the pin bdd795a3): S6.
 its twin, without a local retry.
 The start half of E9 (S9.1.1 markers, S9.3.1 their handler) depends on E4 and S6.1.1 only and runs
 before S7.1.2, because the start marker records the key of a workflow started by message.
+E14 is the adapter twin of the start half of E13.6 (pbinitiative/zenbpm#913). It needs E9 and E12,
+and an engine pin with execution listeners; it replaces the start markers of S9.1.1.
 ```
 
 Inside an epic the stories are numbered in execution order; a story names the stories it depends on
@@ -115,3 +118,4 @@ where the dependency is not simply the previous one.
 | 61 | S12.4.1 Release workflow and first release | E12 | `release.yaml` built and proven by its dry run, which publishes nothing (decisions 65, 66); the first release is NOT made: left to the maintainer after VanillaBP's 2.0.0 and the engine re-pin, then a pushed `v2.0.0` builds, publishes to GitHub Packages and creates the release |
 
 E13 stories are ordered by value in their own file and slot in wherever the engine work is done.
+E14 follows E12 and the merge of the engine change, in the order of its own file.
