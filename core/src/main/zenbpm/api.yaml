@@ -1,10 +1,10 @@
-# Copied unchanged from pbinitiative/zenbpm openapi/api.yaml at commit 1851f949ea44dc81ff9e1e6a93b8b200e0ff71af (2026-11-09), the commit of the image localhost:5000/zenbpm@sha256:045adf0be13125a2fa3db63828f1f415fd07f62ff017a3097d6ef92fcf3ec046.
+# Copied unchanged from pbinitiative/zenbpm openapi/api.yaml at commit fe0858f7298b75854655577b0061e2ac4d06188b (2026-11-25), the commit of the image ghcr.io/pbinitiative/zenbpm@sha256:ac0796152a4ac803b74768084e20f0b93391ec8d3f1361726dad2fe2f354c0bb.
 openapi: 3.0.0
 
 info:
   title: ZenBPM OpenAPI
   description: REST API for ZenBPM
-  version: 1.9.0
+  version: 1.10.0
   contact:
     name: API Support
     email: info@pbinitiative.org
@@ -137,7 +137,9 @@ paths:
           schema:
             type: string
             enum: [dmnDefinitionName, dmnResourceDefinitionId, version, key]
-          description: Sort field
+          description: >
+            Sort field. When omitted, the definitions are sorted by
+            `dmnResourceDefinitionId` ascending and, within one, by `version` descending.
         - $ref: "#/components/parameters/sortOrder"
         - name: dmnResourceDefinitionId
           in: query
@@ -432,7 +434,7 @@ paths:
           schema:
             type: string
             enum: [evaluatedAt, key]
-          description: Sort field
+          description: Sort field. When omitted, the latest evaluation comes first.
         - $ref: "#/components/parameters/sortOrder"
       responses:
         200:
@@ -698,8 +700,13 @@ paths:
           schema:
             type: string
             enum: [name, bpmnProcessId, bpmnProcessName, version, key]
-          description: Sort field
-        - $ref: "#/components/parameters/sortOrder"
+          description: Sort field. When omitted, the newest key comes first.
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+          description: Sort direction of `sortBy`; `asc` when omitted. Ignored without `sortBy`.
         - name: bpmnProcessId
           in: query
           schema:
@@ -948,13 +955,16 @@ paths:
           schema:
             type: string
             enum: [name, bpmnProcessId, version, instanceCount, incidentCount]
-          description: Sort field
+          description: >
+            Sort field. `incidentCount` sorts by `instanceCounts.withIncident`, the number
+            of process instances with an unresolved incident, not by the number of their
+            incidents. When omitted, the newest key comes first.
         - name: sortOrder
           in: query
           schema:
             type: string
             enum: [asc, desc]
-          description: Sort direction
+          description: Sort direction of `sortBy`; `asc` when omitted. Ignored without `sortBy`.
       responses:
         200:
           description: Process definition statistics
@@ -1163,7 +1173,9 @@ paths:
           schema:
             type: string
             enum: [createdAt, key, state, businessKey, bpmnProcessId]
-          description: Sort field (applies globally across partitions)
+          description: >
+            Sort field (applies globally across partitions). When omitted, the latest
+            created instance comes first.
         - $ref: "#/components/parameters/sortOrder"
         - name: createdFrom
           in: query
@@ -1489,7 +1501,9 @@ paths:
           schema:
             type: string
             enum: [key, state]
-          description: Sort field (applies globally across partitions)
+          description: >
+            Sort field (applies globally across partitions). When omitted, the latest
+            created instance comes first.
         - $ref: "#/components/parameters/sortOrder"
         - name: state
           in: query
@@ -1748,12 +1762,13 @@ paths:
           schema:
             type: string
             enum: [createdAt]
+          description: Sort field. When omitted, the latest created element comes first.
         - name: sortOrder
           in: query
           schema:
             type: string
             enum: [asc, desc]
-          description: Sort direction
+          description: Sort direction of `sortBy`; `asc` when omitted. Ignored without `sortBy`.
       responses:
         200:
           description: List of activities
@@ -2195,13 +2210,13 @@ paths:
           schema:
             type: string
             enum: [createdAt, key, type, state]
-          description: Sort field
+          description: Sort field. When omitted, the newest key comes first.
         - name: sortOrder
           in: query
           schema:
             type: string
             enum: [asc, desc]
-          description: Sort direction
+          description: Sort direction of `sortBy`; `asc` when omitted. Ignored without `sortBy`.
       responses:
         200:
           description: List of jobs on partitions
@@ -3015,7 +3030,9 @@ paths:
             were given for a job which no longer waits (completed or terminated). Or the `retries`
             expression of the job the incident leaves waiting no longer evaluates; the message names
             the error and the way out: correct the variables the expression reads and repeat the
-            resolution, or repeat it with the job's `retries` in the body.
+            resolution, or repeat it with the job's `retries` in the body. Or the input mappings of
+            the incident's element no longer evaluate: correct the variables they read and repeat
+            the resolution.
           content:
             application/json:
               schema:
@@ -4082,13 +4099,16 @@ components:
           description: Configurable worker-routing type
         elementType:
           type: string
-          description: BPMN element type that created the job; `START_EVENT` for the job of an execution listener
+          description: >
+            BPMN element type of the element the job belongs to. The job of an execution listener
+            carries the type of the listener's element, such as `START_EVENT` or `SERVICE_TASK`;
+            `listenerEventType` tells it from the element's own job.
         listenerEventType:
           type: string
-          enum: [end]
+          enum: [start, end]
           description: >
-            The event type of the execution listener whose job this is: `end` on a start event.
-            Absent for the job of a task.
+            The event type of the execution listener whose job this is: `start` before the
+            element's own work, `end` after it. Absent for the job of an element.
         processInstanceKey:
           type: integer
           format: int64
@@ -4343,4 +4363,4 @@ components:
       schema:
         type: string
         enum: [asc, desc]
-      description: Sort direction
+      description: Sort direction of `sortBy`; `desc` when omitted. Ignored without `sortBy`.

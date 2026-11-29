@@ -71,10 +71,10 @@ In a cluster, every engine node runs the pinned build before an application depl
 engine ignores the start listener the adapter writes into every model (decision 70), so a partition
 led by an older node would lose every start without a word; the adapter does not check it.
 
-| Pinned |                                              Value                                              |
-|--------|-------------------------------------------------------------------------------------------------|
-| commit | `1851f949ea44dc81ff9e1e6a93b8b200e0ff71af` (2026-11-09)                                         |
-| image  | `localhost:5000/zenbpm@sha256:045adf0be13125a2fa3db63828f1f415fd07f62ff017a3097d6ef92fcf3ec046` |
+| Pinned |                                                 Value                                                 |
+|--------|-------------------------------------------------------------------------------------------------------|
+| commit | `fe0858f7298b75854655577b0061e2ac4d06188b` (2026-11-25)                                               |
+| image  | `ghcr.io/pbinitiative/zenbpm@sha256:ac0796152a4ac803b74768084e20f0b93391ec8d3f1361726dad2fe2f354c0bb` |
 
 The build reads both from `zenbpm.commit` and `zenbpm.image` in the root `pom.xml`. The integration
 tests start that image, and `EngineUnderTestIT` fails when the running container is not that image

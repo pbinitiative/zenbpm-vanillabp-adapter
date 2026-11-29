@@ -44,7 +44,7 @@ Every example talks to the engine the adapter is tested against, on the ports th
 configured for. Start it in a terminal of its own:
 
 ```bash
-docker run --rm -p 8080:8080 -p 9090:9090 -e POLL_TIMER_DELAY_SECONDS=1 localhost:5000/zenbpm@sha256:045adf0be13125a2fa3db63828f1f415fd07f62ff017a3097d6ef92fcf3ec046
+docker run --rm -p 8080:8080 -p 9090:9090 -e POLL_TIMER_DELAY_SECONDS=1 ghcr.io/pbinitiative/zenbpm@sha256:ac0796152a4ac803b74768084e20f0b93391ec8d3f1361726dad2fe2f354c0bb
 ```
 
 `POLL_TIMER_DELAY_SECONDS=1` makes the engine look for due timers every second instead of every
