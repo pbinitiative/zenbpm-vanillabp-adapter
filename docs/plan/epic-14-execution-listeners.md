@@ -13,12 +13,13 @@ lifecycle:
    because nothing of the application serves it. A process nobody claims keeps every listener the
    engine runs. A listener's job is never taken for a task.
 
-**Status: built, in review.** Branch `feature/e14-start-listeners`, eleven commits on `main` at
-`3a209c3`, is pull request pbinitiative/zenbpm-vanillabp-adapter#99, pinned to the engine's `main` at `fe0858f7` (2026-11-25), which holds the
-merged listener redesign pbinitiative/zenbpm#913 (`1508d552`, 2026-11-21). The full build is green
-locally on `9a39dd8`, with 100.00 % instruction coverage on both platforms. The plan pages, this
-file among them, follow in a pull request of their own stacked on it, which keeps #99 within the
-number of files a CodeRabbit review takes. The pull requests need the maintainers' answers to
+**Status: merged.** Pull request pbinitiative/zenbpm-vanillabp-adapter#99 was squash-merged on
+2026-11-29 as `c2d2a2c`. It pins the engine's `main` at `fe0858f7` (2026-11-25), which holds the
+merged listener redesign pbinitiative/zenbpm#913 (`1508d552`, 2026-11-21). Its `build` check was
+green on its last head `e89399c` (run 46295767903), with 100.00 % instruction coverage on both
+platforms in the local build of `9a39dd8`. The plan pages, this file among them, came in a pull
+request of their own, which kept #99 within the number of files a CodeRabbit review takes.
+Decisions 69 and 70 went in as proposals; the maintainers may still decide otherwise, see
 "Decisions", below.
 
 This file was rewritten on 2026-11-12 for the engine's redesign, corrected on 2026-11-18 for the
@@ -62,7 +63,8 @@ What this epic relies on:
 - [x] No job of a listener is handed to a `@WorkflowTask` method, reported as a user task, or
       completed or cancelled as a task.
 - [x] GAPS 8 is narrowed to the end of a workflow. GAPS 9 stays open as it is.
-- [ ] The pull request's `build` check is green, with its run id recorded here.
+- [x] The pull request's `build` check is green: run 46295767903 on `e89399c`, all four jobs
+      (`build`, `build on Java 21`, `examples`, `workflow-lint`) passed.
 
 **What does not change:**
 
@@ -149,7 +151,7 @@ example POMs and `examples/README.md` name the new pin. No `localhost:5000` imag
 
 - [x] The pin names the engine commit; the copies match it; the full build is green against it
       (local, 2026-11-29: core 1292 unit and 108 integration tests, Spring Boot green).
-- [ ] The pull request's run id.
+- [x] The pull request's run id: 46295767903, green.
 
 ### S14.1.2 A listener's job is never taken for a task
 
