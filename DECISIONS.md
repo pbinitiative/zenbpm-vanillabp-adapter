@@ -2197,8 +2197,10 @@ in the history and in zenbpm-ui, and an incident of the report stands on the sta
 (`ZenBpmTaskProcessingIT#aWorkflowStartedUnderTheNameOfAStrangerEndsInAnIncidentAtItsStartEvent`).
 
 Keeping the markers behind a key was considered and rejected: two shapes of the model would double
-every test of the start. A model which brings a listener of its own on such a start event is refused,
-because the engine runs one listener per start event (`ZenBpmUnsupportedConstructs`). An engine
+every test of the start. A process a workflow service claims may bring no execution listener of its
+own, on a start event or anywhere else the engine runs one. Nothing of the application serves it, so
+a workflow would wait at its job for good (`ZenBpmUnsupportedConstructs`). A process nobody claims
+keeps every listener the engine runs, because whoever starts it serves its listeners. An engine
 older than the pin ignores the listener and would lose every start without a word, so the pinned
 engine runs on every node of the cluster before the application deploys (decision 15, README,
 "Supported engine version"); the adapter does not check it.

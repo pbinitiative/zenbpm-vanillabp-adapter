@@ -40,7 +40,9 @@ class ZenBpmUnsupportedConstructsTest {
 
     private static final String WITHOUT_AN_AGGREGATE = "These would start a workflow for which nobody built a workflow aggregate, because the engine starts it on its own:";
 
-    private static final String STARTED_BY_VANILLABP = "VanillaBP hears that the workflow started through an execution listener of its own on these start events, and the engine runs one listener per start event. Serving a listener of the model is not supported, unlike allow-listeners of the Camunda 8 adapter:";
+    private static final String NOBODY_SERVES = "VanillaBP serves no execution listener of the model, unlike allow-listeners of the Camunda 8 adapter, so a workflow would wait at these for good. It serves only its own listener on the start events, through which it hears that the workflow started:";
+
+    private static final String NOT_RUN_THERE = "execution listener, which the engine runs only on a service, send or user task, a businessRuleTask with a taskDefinition and an intermediateThrowEvent with a message, none of them multi-instance, and on a start event directly under the process";
 
     /**
      * The job type of the listener this adapter writes on the start events of the process
@@ -217,13 +219,37 @@ class ZenBpmUnsupportedConstructsTest {
     }
 
     @Test
-    @DisplayName("Listeners the engine runs as modelled pass: the adapter's own start listener in a claimed process, a listener on a start event of a process nobody claims, and a listener on the process element, which the engine deploys and never runs")
+    @DisplayName("Listeners the engine runs as modelled pass: the adapter's own start listener in a claimed process, every listener the engine runs in a process nobody claims, and a listener on the process element, which the engine deploys and never runs")
     void listenersTheEngineRunsPass() {
         assertAll(
                 () -> assertDoesNotThrow(() -> ZenBpmUnsupportedConstructs.check("shop", model(startEventListening(
                         START_REPORT_TYPE)), true, START_REPORT_TYPE)),
                 () -> assertDoesNotThrow(() -> ZenBpmUnsupportedConstructs.check("shop", model(startEventListening(
                         "order-started")), false, START_REPORT_TYPE)),
+                () -> assertDoesNotThrow(() -> ZenBpmUnsupportedConstructs.check("shop",
+                        model("""
+                                <bpmn:startEvent id="Begin">
+                                  <bpmn:extensionElements>
+                                    <zenbpm:executionListeners>
+                                      <zenbpm:executionListener eventType="end" type="vanillabp__started__Orders" />
+                                      <zenbpm:executionListener eventType="end" type=" order-started " retries="3" retryBackoff="PT1S" />
+                                    </zenbpm:executionListeners>
+                                  </bpmn:extensionElements>
+                                </bpmn:startEvent>
+                                %s
+                                %s
+                                %s
+                                %s
+                                <bpmn:subProcess id="Inner">
+                                  %s
+                                </bpmn:subProcess>
+                                """
+                                .formatted(listening("serviceTask", "Ship", ""), listening("sendTask", "Notify", ""),
+                                        listening("userTask", "Approve", ""), listening("businessRuleTask", "Rate", """
+                                                <zenbpm:taskDefinition type="rate" />
+                                                """), listening("intermediateThrowEvent", "Announce",
+                                                "", "<bpmn:messageEventDefinition />"))),
+                        false, START_REPORT_TYPE)),
                 () -> assertDoesNotThrow(() -> ZenBpmUnsupportedConstructs.check("shop", model("""
                         <bpmn:extensionElements>
                           <zenbpm:executionListeners>
@@ -237,21 +263,11 @@ class ZenBpmUnsupportedConstructsTest {
     @DisplayName("A listener the engine refuses is refused also in a process nobody claims")
     void aListenerTheEngineRefusesIsRefusedInAnUnclaimedProcess() {
         final var failure = assertThrows(IllegalStateException.class, () -> ZenBpmUnsupportedConstructs.check(
-                "shop", model("""
-                        <bpmn:serviceTask id="E">
-                          <bpmn:extensionElements>
-                            <zenbpm:executionListeners>
-                              <zenbpm:executionListener eventType="end" type="shipped" />
-                            </zenbpm:executionListeners>
-                          </bpmn:extensionElements>
-                        </bpmn:serviceTask>
-                        """), false, START_REPORT_TYPE));
+                "shop", model(listening("receiveTask", "E", "")), false, START_REPORT_TYPE));
 
         assertTrue(failure
                 .getMessage()
-                .contains(
-                        "    - Orders/E (execution listener, which the engine runs only on a start event directly under the process)\n"),
-                failure.getMessage());
+                .contains("    - Orders/E (%s)\n".formatted(NOT_RUN_THERE)), failure.getMessage());
     }
 
     static Stream<Arguments> constructs() {
@@ -505,16 +521,24 @@ class ZenBpmUnsupportedConstructsTest {
                           </bpmn:extensionElements>
                         </bpmn:userTask>
                         """, REFUSED, "Orders/E (task listener, which the engine refuses on every element)"),
-                Arguments.of("execution listener on a task", """
-                        <bpmn:serviceTask id="E">
-                          <bpmn:extensionElements>
-                            <zenbpm:executionListeners>
-                              <zenbpm:executionListener eventType="end" type="shipped" />
-                            </zenbpm:executionListeners>
-                          </bpmn:extensionElements>
-                        </bpmn:serviceTask>
-                        """, REFUSED,
-                        "Orders/E (execution listener, which the engine runs only on a start event directly under the process)"),
+                Arguments.of("execution listener on a receive task", listening("receiveTask", "E", ""), REFUSED,
+                        "Orders/E (%s)".formatted(NOT_RUN_THERE)),
+                Arguments.of("execution listener on a multi-instance service task", listening("serviceTask", "E", "",
+                        "<bpmn:multiInstanceLoopCharacteristics />"), REFUSED,
+                        "Orders/E (%s)".formatted(
+                                NOT_RUN_THERE)),
+                Arguments.of("execution listener on a business rule task calling a decision", listening(
+                        "businessRuleTask", "E", """
+                                <zenbpm:calledDecision decisionId="rating" resultVariable="rate" />
+                                <zenbpm:taskDefinition type="rate" />
+                                """), REFUSED, "Orders/E (%s)".formatted(NOT_RUN_THERE)),
+                Arguments.of("execution listener on a business rule task without a task definition", listening(
+                        "businessRuleTask", "E", ""), REFUSED, "Orders/E (%s)".formatted(NOT_RUN_THERE)),
+                Arguments.of("execution listener on an intermediate throw event without a message", listening(
+                        "intermediateThrowEvent", "E", "", "<bpmn:linkEventDefinition name=\"there\" />"), REFUSED,
+                        "Orders/E (%s)".formatted(NOT_RUN_THERE)),
+                Arguments.of("execution listener on an end event", listening("endEvent", "E", ""), REFUSED,
+                        "Orders/E (%s)".formatted(NOT_RUN_THERE)),
                 Arguments.of("execution listener on a start event of a sub-process", """
                         <bpmn:subProcess id="Inner">
                           <bpmn:startEvent id="E">
@@ -525,8 +549,7 @@ class ZenBpmUnsupportedConstructsTest {
                             </bpmn:extensionElements>
                           </bpmn:startEvent>
                         </bpmn:subProcess>
-                        """, REFUSED,
-                        "Orders/E (execution listener, which the engine runs only on a start event directly under the process)"),
+                        """, REFUSED, "Orders/E (%s)".formatted(NOT_RUN_THERE)),
                 Arguments.of("execution listener of another event type on a start event", """
                         <bpmn:startEvent id="E">
                           <bpmn:extensionElements>
@@ -536,17 +559,28 @@ class ZenBpmUnsupportedConstructsTest {
                           </bpmn:extensionElements>
                         </bpmn:startEvent>
                         """, REFUSED,
-                        "Orders/E (execution listener of eventType=\"start\", where the engine runs eventType=\"end\" only on a start event)"),
-                Arguments.of("two execution listeners on a start event", """
+                        "Orders/E (execution listener of eventType=\"start\", where the engine runs only eventType=\"end\" on this startEvent)"),
+                Arguments.of("execution listener of another event type on a task", """
+                        <bpmn:userTask id="E">
+                          <bpmn:extensionElements>
+                            <zenbpm:executionListeners>
+                              <zenbpm:executionListener eventType="cancel" type="approval-cancelled" />
+                            </zenbpm:executionListeners>
+                          </bpmn:extensionElements>
+                        </bpmn:userTask>
+                        """, REFUSED,
+                        "Orders/E (execution listener of eventType=\"cancel\", where the engine runs only eventType=\"start\" or \"end\" on this userTask)"),
+                Arguments.of("two execution listeners of one event type and type", """
                         <bpmn:startEvent id="E">
                           <bpmn:extensionElements>
                             <zenbpm:executionListeners>
                               <zenbpm:executionListener eventType="end" type="vanillabp__started__Orders" />
-                              <zenbpm:executionListener eventType="end" type="order-started" />
+                              <zenbpm:executionListener eventType="end" type=" vanillabp__started__Orders" />
                             </zenbpm:executionListeners>
                           </bpmn:extensionElements>
                         </bpmn:startEvent>
-                        """, REFUSED, "Orders/E (2 execution listeners, where the engine runs one per start event)"),
+                        """, REFUSED,
+                        "Orders/E (two execution listeners of eventType=\"end\" and type 'vanillabp__started__Orders', which the engine refuses)"),
                 Arguments.of("execution listener outside executionListeners", """
                         <bpmn:startEvent id="E">
                           <bpmn:extensionElements>
@@ -557,12 +591,59 @@ class ZenBpmUnsupportedConstructsTest {
                         "Orders/E (execution listener outside executionListeners, which the engine refuses)"),
                 Arguments.of("execution listener whose type is an expression", startEventListening("=listenerType"),
                         REFUSED, "Orders/E (execution listener without a literal type, which the engine refuses)"),
+                Arguments.of("execution listener whose type is blank", startEventListening(" "), REFUSED,
+                        "Orders/E (execution listener without a literal type, which the engine refuses)"),
+                Arguments.of("execution listener whose retries are an expression", """
+                        <bpmn:serviceTask id="E">
+                          <bpmn:extensionElements>
+                            <zenbpm:executionListeners>
+                              <zenbpm:executionListener eventType="start" type="reserve" retries="=tries" />
+                            </zenbpm:executionListeners>
+                          </bpmn:extensionElements>
+                        </bpmn:serviceTask>
+                        """, REFUSED,
+                        "Orders/E (execution listener whose retries or retryBackoff is an expression, which the engine refuses)"),
+                Arguments.of("execution listener whose backoff is an expression", """
+                        <bpmn:serviceTask id="E">
+                          <bpmn:extensionElements>
+                            <zenbpm:executionListeners>
+                              <zenbpm:executionListener eventType="end" type="notify" retryBackoff="= backoff" />
+                            </zenbpm:executionListeners>
+                          </bpmn:extensionElements>
+                        </bpmn:serviceTask>
+                        """, REFUSED,
+                        "Orders/E (execution listener whose retries or retryBackoff is an expression, which the engine refuses)"),
                 Arguments.of("execution listener of the model on a start event of a claimed process",
-                        startEventListening("order-started"), STARTED_BY_VANILLABP,
-                        "Orders/E (execution listener of type 'order-started')"),
+                        startEventListening("order-started"), NOBODY_SERVES,
+                        "Orders/E (execution listener of eventType=\"end\" and type 'order-started')"),
+                Arguments.of(
+                        "execution listener of the model beside the adapter's own on a start event of a claimed process",
+                        """
+                                <bpmn:startEvent id="E">
+                                  <bpmn:extensionElements>
+                                    <zenbpm:executionListeners>
+                                      <zenbpm:executionListener eventType="end" type="vanillabp__started__Orders" />
+                                      <zenbpm:executionListener eventType="end" type="order-started" />
+                                    </zenbpm:executionListeners>
+                                  </bpmn:extensionElements>
+                                </bpmn:startEvent>
+                                """,
+                        NOBODY_SERVES, "Orders/E (execution listener of eventType=\"end\" and type 'order-started')"),
                 Arguments.of("execution listener of another VanillaBP type on a start event of a claimed process",
-                        startEventListening("vanillabp__started__Invoices"), STARTED_BY_VANILLABP,
-                        "Orders/E (execution listener of type 'vanillabp__started__Invoices')"),
+                        startEventListening("vanillabp__started__Invoices"), NOBODY_SERVES,
+                        "Orders/E (execution listener of eventType=\"end\" and type 'vanillabp__started__Invoices')"),
+                Arguments.of("execution listener on a task of a claimed process", listening("serviceTask", "E", ""),
+                        NOBODY_SERVES, "Orders/E (execution listener of eventType=\"end\" and type 'shipped')"),
+                Arguments.of("the adapter's own listener type on a task of a claimed process", """
+                        <bpmn:sendTask id="E">
+                          <bpmn:extensionElements>
+                            <zenbpm:executionListeners>
+                              <zenbpm:executionListener eventType="start" type="vanillabp__started__Orders" />
+                            </zenbpm:executionListeners>
+                          </bpmn:extensionElements>
+                        </bpmn:sendTask>
+                        """, NOBODY_SERVES,
+                        "Orders/E (execution listener of eventType=\"start\" and type 'vanillabp__started__Orders')"),
                 Arguments.of("timer written as an expression",
                         """
                                 <bpmn:intermediateCatchEvent id="E">
@@ -585,6 +666,27 @@ class ZenBpmUnsupportedConstructsTest {
 
     // a process 'Orders' in 'order.bpmn' with a service task 'Pay' and an end event 'Done', and
     // the given elements
+    // an element of the given kind with one end listener of the type 'shipped', the given
+    // extensions beside it, and the given BPMN children after its extensions
+    private static String listening(
+        final String kind,
+        final String id,
+        final String extensions,
+        final String... children
+    ) {
+        return """
+                <bpmn:%1$s id="%2$s">
+                  <bpmn:extensionElements>
+                    %3$s
+                    <zenbpm:executionListeners>
+                      <zenbpm:executionListener eventType="end" type="shipped" />
+                    </zenbpm:executionListeners>
+                  </bpmn:extensionElements>
+                  %4$s
+                </bpmn:%1$s>
+                """.formatted(kind, id, extensions, String.join("\n", children));
+    }
+
     // a start event of the process itself with one end listener of the given type
     private static String startEventListening(final String type) {
         return """

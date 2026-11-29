@@ -38,8 +38,8 @@ class ZenBpmModelledListenerBootTest {
 
     private static final String REFUSAL = """
             BPMN file 'SampleWorkflowService.bpmn' of workflow module 'smoke-app' uses what ZenBPM cannot run:
-              VanillaBP hears that the workflow started through an execution listener of its own on these start events, and the engine runs one listener per start event. Serving a listener of the model is not supported, unlike allow-listeners of the Camunda 8 adapter:
-                - SampleWorkflowService/Start (execution listener of type 'sample-started')
+              VanillaBP serves no execution listener of the model, unlike allow-listeners of the Camunda 8 adapter, so a workflow would wait at these for good. It serves only its own listener on the start events, through which it hears that the workflow started:
+                - SampleWorkflowService/Start (execution listener of eventType="end" and type 'sample-started')
             Model them with what ZenBPM runs, or take them out of the file.""";
 
     private StandInEngine engine;

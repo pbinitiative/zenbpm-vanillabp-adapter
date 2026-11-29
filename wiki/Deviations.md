@@ -176,15 +176,16 @@ loops, completion conditions and loop cardinalities; conditions outside exclusiv
 gateways or without `=`; values Camunda 8 evaluates as FEEL where the engine takes them as they are
 written (timers, message names, called processes, job types, decision ids, candidate groups); a
 called decision bound by `deployment` or named with more than one `.`; task listeners, and execution
-listeners anywhere but one `end` listener with a literal type on a start event of the process
-itself (`ZenBpmUnsupportedConstructsTest#everyConstructIsRefused`). A listener on the process
-element itself is left to the engine, which deploys it and never runs it
-(`ZenBpmUnsupportedConstructsTest#listenersTheEngineRunsPass`). In a process a workflow service
-claims, a listener the model brings on a start event of the process itself is refused too: VanillaBP
-needs that place for the listener through which it hears that the workflow started, the engine runs
-one listener per start event, and serving a listener of the model is not supported, unlike
-`allow-listeners` of the Camunda 8 adapter (`ZenBpmModelledListenerBootTest`,
-`ZenBpmModelledListenerTest`).
+listeners the engine refuses (`ZenBpmUnsupportedConstructsTest#everyConstructIsRefused`). The engine
+runs `start` and `end` listeners with a literal type on a service, send or user task, on a business
+rule task with a task definition and on an intermediate event which throws a message, none of them
+multi-instance. It runs `end` listeners on a start event of the process itself. A listener on the
+process element itself is left to the engine, which deploys it and never runs it
+(`ZenBpmUnsupportedConstructsTest#listenersTheEngineRunsPass`). A process nobody claims keeps every
+listener the engine runs. In a process a workflow service claims, every listener the model brings
+is refused too, because serving a listener of the model is not supported, unlike `allow-listeners`
+of the Camunda 8 adapter (`ZenBpmModelledListenerBootTest`, `ZenBpmModelledListenerTest`). Only the
+listener through which VanillaBP hears that the workflow started passes there.
 [README: Deployment](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#deployment)
 
 ### GAPS 15: A job names neither its process nor its business key
