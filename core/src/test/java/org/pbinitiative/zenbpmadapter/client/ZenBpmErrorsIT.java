@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.pbinitiative.zenbpmadapter.client.ContractFixtures.KEY_NOBODY_HOLDS;
+import static org.pbinitiative.zenbpmadapter.client.ContractFixtures.KEY_OF_A_PARTITION_OF_A_LARGER_CLUSTER;
 import static org.pbinitiative.zenbpmadapter.client.ContractFixtures.KEY_OF_NO_PARTITION;
 import static org.pbinitiative.zenbpmadapter.client.ContractFixtures.eventually;
 import static org.pbinitiative.zenbpmadapter.client.ContractFixtures.fixture;
@@ -25,6 +26,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.pbinitiative.zenbpmadapter.client.api.CreateInstanceRequest;
 import org.pbinitiative.zenbpmadapter.client.api.JobRef;
 import org.pbinitiative.zenbpmadapter.test.EngineUnderTest;
@@ -198,15 +201,16 @@ class ZenBpmErrorsIT {
                 () -> assertTrue(ZenBpmErrors.permanentFailure(deployment)));
     }
 
-    @Test
-    @DisplayName("A job of a partition the engine does not have is gone, for a completion, a failure and a lock extension")
-    void aJobOfAPartitionTheEngineDoesNotHaveIsGone() {
-        final var completion = assertThrows(ZenBpmApiException.class, () -> client.completeJob(KEY_OF_NO_PARTITION,
-                null));
-        final var failure = assertThrows(ZenBpmApiException.class, () -> client.failJob(KEY_OF_NO_PARTITION, null,
-                null));
-        final var extension = assertThrows(ZenBpmApiException.class, () -> client.extendJobLock(KEY_OF_NO_PARTITION,
-                "errors-node-1", Duration.ofMinutes(1)));
+    @ParameterizedTest(name = "key {0}")
+    @ValueSource(longs = {
+            KEY_OF_NO_PARTITION, KEY_OF_A_PARTITION_OF_A_LARGER_CLUSTER
+    })
+    @DisplayName("A job of a partition the engine does not have is gone, for a completion, a failure and a lock extension: partition 0, which holds what every partition shares, and a partition of a larger cluster")
+    void aJobOfAPartitionTheEngineDoesNotHaveIsGone(final long key) {
+        final var completion = assertThrows(ZenBpmApiException.class, () -> client.completeJob(key, null));
+        final var failure = assertThrows(ZenBpmApiException.class, () -> client.failJob(key, null, null));
+        final var extension = assertThrows(ZenBpmApiException.class, () -> client.extendJobLock(key, "errors-node-1",
+                Duration.ofMinutes(1)));
 
         assertAll(
                 () -> assertEquals(404, completion.getStatus()),

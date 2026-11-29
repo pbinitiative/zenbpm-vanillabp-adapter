@@ -50,9 +50,9 @@ import lombok.extern.slf4j.Slf4j;
  * In every case but the refusal the core writes the start row with the key of the instance, so a
  * later operation on the aggregate finds the workflow through it. The instance of a start
  * listener's job is the workflow's root, because a listener is written on the start events of the
- * process itself and never on those of a sub-process. A crash after the aggregate's commit and before its id reached the instance lets the
- * next delivery build a second aggregate, unless the application's id is deterministic; the
- * Camunda 8 adapter has the same window. So does a next delivery whose read of the instance a node
+ * process itself and never on those of a sub-process. A crash after the aggregate's commit and
+ * before its id reached the instance lets the next delivery build a second aggregate, unless the
+ * application's id is deterministic; the Camunda 8 adapter has the same window. So does a next delivery whose read of the instance a node
  * answers which lags behind and has not seen the update yet, see decision 46 in the repository's
  * DECISIONS.md.
  */
