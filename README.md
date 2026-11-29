@@ -236,6 +236,23 @@ workflow a second token are reported, a method which wants the item of an iterat
 names none ends the start, and a process called on the same aggregate from inside a multi-instance
 body gets the aggregate id carried into that body.
 
+Execution listeners are checked as the engine checks them, so a file the engine would refuse ends
+the start with a message naming every element (`ZenBpmListenerModelsIT`). The engine runs `start` and
+`end` listeners on a service, send or user task, on a business rule task with a task definition and
+on an intermediate event which throws a message, none of them multi-instance, and `end` listeners on
+a start event of the process itself. It refuses a task listener anywhere and an execution listener
+anywhere else (`ZenBpmUnsupportedConstructsTest#everyConstructIsRefused`). A process nobody claims
+keeps every listener the engine runs, because whoever starts it serves them
+(`ZenBpmUnsupportedConstructsTest#listenersTheEngineRunsPass`). In a claimed process, every listener
+of the model which the engine runs ends the start. Nothing of the application serves it, so the
+workflow would wait at its job for good, and marking it `implemented-externally` does not let it
+pass (decision 70; `ZenBpmModelledListenerBootTest`, on Quarkus `ZenBpmModelledListenerTest`). A
+listener on the process element passes, because the engine never runs it. The job of a listener is
+never taken for a task: the user-task poller passes over it, a completion or a cancellation of its
+key is refused (`ZenBpmTaskOutcomesTest#theJobOfAListenerIsNoTask`), and the job stream fails one
+which shares its type with a task, so an incident names it
+(`ZenBpmJobHandlerTest#theJobOfAListenerIsNeverHandedToATaskMethod`).
+
 Then the files are deployed, one request per file and the DMN files first, once the engine answers
 ready; a file the pipeline left as it was written reaches the engine as its bytes, and a file the
 engine refuses ends the start with the engine's reason. The files sent before it stay deployed,
@@ -289,7 +306,17 @@ leaves the start event only once the job is completed, so the job tells the plat
 started before anything of the workflow runs (decision 70 in [`DECISIONS.md`](./DECISIONS.md)). No
 element, flow or shape is added to the model: the diagram the engine holds is the one the modeller
 drew (`ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`, on Quarkus
-`ZenBpmWorkflowLifecycleTest#theDeployedModelCarriesAStartListenerOnEachStartEvent`). While the start is reported, the
+`ZenBpmWorkflowLifecycleTest#theDeployedModelCarriesAStartListenerOnEachStartEvent`). A start event
+which names its flows only through their `sourceRef` gets an `outgoing` reference for each, because
+the engine follows those references and refuses a listener on an element without one
+(`ZenBpmStartListenersTest#aStartEventGetsTheOutgoingReferencesItLacks`). A start event which no flow
+leaves ends the start (`ZenBpmStartListenersTest#aStartEventNoFlowLeavesIsRefused`), and so does the
+adapter's listener in the model of a process which starts no workflow of its own, a called one for
+example, because nothing subscribes its type there
+(`ZenBpmDeploymentWiringTest#aStartListenerNobodySubscribesIsRefused`). The report's job is completed
+without variables: the engine writes what an `end` listener's job is completed with into the
+instance, and the name of the workflow is written before
+(`ZenBpmBpmsInitiatedStartHandlerTest#theAggregateTheApplicationBuiltNamesTheWorkflow`). While the start is reported, the
 start event reads active in the history and in zenbpm-ui, and an incident of the report stands on
 the start event (`ZenBpmTaskProcessingIT#aWorkflowStartedUnderTheNameOfAStrangerEndsInAnIncidentAtItsStartEvent`).
 A workflow a timer

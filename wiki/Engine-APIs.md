@@ -29,6 +29,14 @@ A stream which breaks is opened again, and every type is subscribed again
 the application runs, so a proxy in front of it must not close a quiet gRPC call after a timeout of
 its own; where it does, the adapter opens it again, and the jobs arrive late for that moment.
 
+The job of an execution listener carries `listener_event_type` on the stream and
+`listenerEventType` over REST, `start` or `end`, and the element type of the listener's element, so a
+listener on a user task carries `USER_TASK`. The adapter reads both. It takes such a job only as its
+own start report, never as a task: the user-task poller passes over it, a completion or a
+cancellation of its key is refused, and the stream fails one which shares its type with a task
+(`ZenBpmUserTaskPollerTest#theJobOfAListenerOnAUserTaskIsNotHandedOver`,
+`ZenBpmJobHandlerTest#theJobOfAListenerIsNeverHandedToATaskMethod`).
+
 ## What the adapter calls over REST
 
 <!-- calls: DocumentationTest compares this table with the calls of the adapter's REST client -->

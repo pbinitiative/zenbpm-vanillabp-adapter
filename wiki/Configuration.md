@@ -255,6 +255,13 @@ under the default type (`ZenBpmModelReaderTest#aFormNamesNoUserTask`) and is not
 method named after the form. Give it a `zenbpm:taskDefinition type` with that name, as the
 [blueprints](Blueprints) do on ZenBPM.
 
+**An execution listener of your model** cannot be marked `implemented-externally`. In a process a
+workflow service claims, every listener which the engine runs ends the start, on a start event or on
+a task, because nothing of the application serves it and the workflow would wait at its job for good
+(`ZenBpmModelledListenerBootTest`). Take it out of the model. A process nobody claims keeps its
+listeners, and so does the process element, where the engine never runs one
+([GAPS 14](Deviations#gaps-14-constructs-the-engine-refuses-or-runs-differently)).
+
 **No correlation key has to be modelled.** Every message a claimed workflow waits for, and which
 carries no `zenbpm:subscription` of yours, gets the aggregate's id as its key, so `correlateMessage`
 works as on Camunda 8 (`ZenBpmCorrelationKeysTest#aMessageWithoutAKeyGetsTheAggregateId`). A key you
@@ -270,6 +277,10 @@ both start a workflow of the module and be awaited by a claimed one
   no shape (`ZenBpmStartListenersTest#aListenerStandsOnEveryStartEventOfTheProcessItself`,
   `ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`). Its configuration name, for
   `job-timeout` and `retry-backoff`, is `vanillabp__started`;
+- an `outgoing` reference on a start event for each flow which names the start event only as its
+  `sourceRef`, because the engine follows those references and refuses a listener on an element
+  without one (`ZenBpmStartListenersTest#aStartEventGetsTheOutgoingReferencesItLacks`). A start
+  event which no flow leaves ends the start;
 - an end marker, `vanillabp__ended`, in front of every none, message and terminate end event, where
   the application listens to the end of the workflow
   (`ZenBpmMarkerTasksTest#anEndMarkerStandsInFrontOfEveryEndEventOfTheProcessItself`);
