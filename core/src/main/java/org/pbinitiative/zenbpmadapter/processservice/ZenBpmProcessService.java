@@ -81,7 +81,7 @@ import lombok.extern.slf4j.Slf4j;
  * engine, and published in phase two, where a publication nothing waits for yet is handed back to
  * the outbox, see {@link ZenBpmMessageCorrelation}. A start by a message is checked the same way
  * and published without a correlation key, and the engine names no instance it started, so its
- * start marker reports the workflow, see {@link ZenBpmMessageStart}. Under
+ * start report reports the workflow, see {@link ZenBpmMessageStart}. Under
  * <code>message-start-lookup: scan</code> the probes for a workflow read the instances of the
  * processes a message starts where nothing else finds the workflow, see
  * {@link ZenBpmMessageStartScan}.
@@ -273,14 +273,12 @@ public class ZenBpmProcessService<A> implements MigratableProcessService<A> {
      * A task id which is no positive number is no key of this engine, such as a key of another
      * BPMS of the same list, and is {@link WorkflowAwareness#UNKNOWN_TO_BPMS} without a request. So
      * is a job the engine answers <code>404</code> for, and a job of a process outside the scope. A
-     * job which waits for a worker, or carries an incident and so stays open, is
-     * {@link WorkflowAwareness#ACTIVE}; a completed or terminated one
-     * {@link WorkflowAwareness#COMPLETED}. The engine answers <code>502</code> for a key of a
-     * partition it does not have, which the core may hand over because it asks every adapter of a
-     * workflow's list with the same task id. So after a <code>502</code> the engine's partitions are
-     * read: a key of none of them is {@link WorkflowAwareness#UNKNOWN_TO_BPMS}, see decision 32 in
-     * the repository's DECISIONS.md. Every other failure is {@link WorkflowAwareness#BPMS_UNAVAILABLE},
-     * logged as the workflow probes log it.
+     * <code>404</code> is also the answer for a key of a partition the engine does not have, which
+     * the core may hand over because it asks every adapter of a workflow's list with the same task
+     * id, see decision 69 in the repository's DECISIONS.md. A job which waits for a worker, or
+     * carries an incident and so stays open, is {@link WorkflowAwareness#ACTIVE}; a completed or
+     * terminated one {@link WorkflowAwareness#COMPLETED}. Every failure is
+     * {@link WorkflowAwareness#BPMS_UNAVAILABLE}, logged as the workflow probes log it.
      *
      * @param scope The workflow module and the processes asked about
      * @param workflowAggregateId The id of the aggregate, which the engine's answer does not need
@@ -401,8 +399,8 @@ public class ZenBpmProcessService<A> implements MigratableProcessService<A> {
      * search and is never the answer: another state, because an aggregate may carry a second
      * workflow once its first ended and the key may name the first; another process or another
      * aggregate, because the core hands the same key to every adapter it asks; a <code>404</code>,
-     * which cannot tell an ended workflow from one the engine never held; a <code>502</code>, which
-     * the engine answers for a key of a partition it does not have; and any failure. A workflow the
+     * which cannot tell an ended workflow from one the engine never held, also for a key of a
+     * partition the engine does not have; and any failure. A workflow the
      * engine started has no business key, so the key is the only way to find it, see decision 25
      * in the repository's DECISIONS.md.
      * <p>
@@ -597,7 +595,7 @@ public class ZenBpmProcessService<A> implements MigratableProcessService<A> {
     }
 
     /**
-     * The BPMN of a definition as the engine holds it, the markers the adapter wrote included, see
+     * The BPMN of a definition as the engine holds it, the listeners and markers the adapter wrote included, see
      * {@link ZenBpmWorkflowViewer}.
      *
      * @param workflowModuleId The workflow module
@@ -750,12 +748,6 @@ public class ZenBpmProcessService<A> implements MigratableProcessService<A> {
         try {
             job = rest.job(key.getAsLong());
         } catch (final RuntimeException failure) {
-            if (ZenBpmKeys.isAKeyOfAPartitionTheEngineDoesNotHave(rest, key.getAsLong(), failure)) {
-                probeAnswered();
-                log.debug("ZenBPM[{}]: {} names partition {}, which the engine does not have, so it does not know it",
-                        adapterId, subject, ZenBpmKeys.partitionOf(key.getAsLong()));
-                return WorkflowAwareness.UNKNOWN_TO_BPMS;
-            }
             return unavailable(subject, failure);
         }
         try {
@@ -764,10 +756,13 @@ public class ZenBpmProcessService<A> implements MigratableProcessService<A> {
                 return WorkflowAwareness.UNKNOWN_TO_BPMS;
             }
             // other engines keep the ids of the two kinds apart, and so does this probe, see
-            // decision 51 in the repository's DECISIONS.md
+            // decision 51 in the repository's DECISIONS.md; the job of a listener is a task of
+            // neither kind
             if (job
                     .get()
-                    .isAUserTask() != (kind == TaskKind.USER_TASK)) {
+                    .isOfAListener() || job
+                            .get()
+                            .isAUserTask() != (kind == TaskKind.USER_TASK)) {
                 probeAnswered();
                 log.debug("ZenBPM[{}]: the job of {} is of element type {}, so the engine holds no {} of that key",
                         adapterId, subject, job

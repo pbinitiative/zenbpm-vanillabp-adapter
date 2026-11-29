@@ -49,7 +49,7 @@ class ZenBpmRenamedProcessTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    // the old model as the engine holds it, deployed under use-prefix with its start marker, with a
+    // the old model as the engine holds it, deployed under use-prefix with its start listener, with a
     // task another runtime serves, which names no task definition
     private static final String SHIPPING = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -60,12 +60,13 @@ class ZenBpmRenamedProcessTest {
               <bpmn:error id="Error_Lost" errorCode="shop__lost" />
               <bpmn:escalation id="Escalation_Late" escalationCode="shop__late" />
               <bpmn:process id="shop__Shipping" isExecutable="true">
-                <bpmn:startEvent id="Start" />
-                <bpmn:serviceTask id="vanillabp__started__Start">
+                <bpmn:startEvent id="Start">
                   <bpmn:extensionElements>
-                    <zenbpm:taskDefinition type="vanillabp__started__shop__Shipping" />
+                    <zenbpm:executionListeners>
+                      <zenbpm:executionListener eventType="end" type="vanillabp__started__shop__Shipping" />
+                    </zenbpm:executionListeners>
                   </bpmn:extensionElements>
-                </bpmn:serviceTask>
+                </bpmn:startEvent>
                 <bpmn:serviceTask id="Ship" name="Ship the shipment">
                   <bpmn:extensionElements>
                     <zenbpm:taskDefinition type="shop__Shipping__ship" />

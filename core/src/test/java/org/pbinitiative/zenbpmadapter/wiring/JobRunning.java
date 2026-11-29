@@ -53,9 +53,9 @@ final class JobRunning implements AutoCloseable {
     static final String JOB_TYPE = "shop__Order__ship";
 
     /**
-     * The job type of the start markers of <code>shop__Order</code>.
+     * The job type of the start listeners of <code>shop__Order</code>.
      */
-    static final String START_MARKER_TYPE = "vanillabp__started__shop__Order";
+    static final String START_REPORT_TYPE = "vanillabp__started__shop__Order";
 
     /**
      * The job type of the end markers of <code>shop__Order</code>, which stand in front of its end
@@ -420,15 +420,16 @@ final class JobRunning implements AutoCloseable {
     }
 
     /**
-     * Job 42 of a start marker of <code>shop__Order</code> in an instance, delivered just now with a
-     * full lock, delivery token 7 and one retry, as the first attempt.
+     * Job 42 of a start listener of <code>shop__Order</code> in an instance, standing on its start
+     * event as the engine creates it, delivered just now with a full lock, delivery token 7 and one
+     * retry, as the first attempt.
      *
      * @param instanceKey The instance of the job
-     * @param elementId The marker's id, e.g. <code>vanillabp__started__Placed</code>
+     * @param elementId The start event's id, e.g. <code>Placed</code>
      * @param inputVariables The job's variables as JSON
      * @return The job
      */
-    static ReceivedJob startMarkerJob(
+    static ReceivedJob startListenerJob(
         final long instanceKey,
         final String elementId,
         final String inputVariables
@@ -440,8 +441,10 @@ final class JobRunning implements AutoCloseable {
                 .newBuilder()
                 .setKey(42)
                 .setInstanceKey(instanceKey)
-                .setType(START_MARKER_TYPE)
+                .setType(START_REPORT_TYPE)
                 .setElementId(elementId)
+                .setElementType("START_EVENT")
+                .setListenerEventType("end")
                 .setLockUntil(lockUntil.toEpochMilli())
                 .setDeliveryToken(7)
                 .setRetries(1)

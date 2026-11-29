@@ -26,7 +26,7 @@ import io.vanillabp.integration.adapter.spi.workflowtask.WorkflowTaskWiring;
  * multi-instance body, because nowhere else does its answer add the id.
  * <p>
  * The other way round, the engine hands the caller's business key and variables to a process
- * called on an aggregate of its own as well, whose start marker would then hand the core the
+ * called on an aggregate of its own as well, whose start listener would then hand the core the
  * caller's name. So a call activity which starts such a process starts it with an empty business
  * key and an empty variable of the called process's aggregate id, where the modeller wrote no
  * <code>in</code> of their own, see decision 45 in the repository's DECISIONS.md.

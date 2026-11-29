@@ -139,16 +139,15 @@ read, so the same file gives the same deployment, and no rewrite overwrites what
    every multi-instance sub-process around it; an element maps in the items of the multi-instance
    elements around it, never its own or those of the elements inside it, and the targets the
    modeller maps are left out. A job anywhere else gets a copy of its scope's variables from the engine and needs none.
-4. **Marker tasks** (decisions 26 and 44, `ZenBpmMarkerTasks`), only in a process a workflow service
-   claims (`isClaimedByAWorkflowService`), and written in `wireBpmn` right after
-   `validateTaskWiring`, not while preparing: the core answers `startsAWorkflowOfItsOwn` correctly
-   only once the wiring of the process was validated. Where the process starts a workflow of its own
-   (`startsAWorkflowOfItsOwn`), a service task `vanillabp__started__<startEventId>` with the type
-   `vanillabp__started__<scoped process id>` (one type per process, the same in every
-   name-clash-avoidance mode) is inserted right after EVERY start event of the top-level process:
-   none, message and timer. It takes over the flows leaving the start event, those of the event's
-   `outgoing` references, which the engine follows, and those whose `sourceRef` names it, and one
-   new flow `<marker id>__flow` leads from the event to it. Where `workflowEndedHandlerExists` for
+4. **Start listeners and end markers** (decisions 26, 52 and 70, `ZenBpmStartListeners`,
+   `ZenBpmMarkerTasks`), only in a process a workflow service claims
+   (`isClaimedByAWorkflowService`), and written in `wireBpmn` right after `validateTaskWiring`, not
+   while preparing: the core answers `startsAWorkflowOfItsOwn` correctly only once the wiring of the
+   process was validated. Where the process starts a workflow of its own (`startsAWorkflowOfItsOwn`),
+   EVERY start event of the top-level process, none, message and timer, gets
+   `<zenbpm:executionListener eventType="end" type="vanillabp__started__<scoped process id>"/>` (one
+   type per process, the same in every name-clash-avoidance mode); no element, flow or shape is
+   added. Where `workflowEndedHandlerExists` for
    the process (it also answers `true` when `release-on-workflow-end` is on), a service task
    `vanillabp__ended__<endEventId>` with the type `vanillabp__ended__<scoped process id>` goes in
    front of every none, message and terminate end event of the TOP-LEVEL process (decision 52),
@@ -156,11 +155,11 @@ read, so the same file gives the same deployment, and no rewrite overwrites what
    to the end event, which keeps its definition. An error end event gets none: where nothing catches
    its error the engine raises an incident, and where an error event sub-process catches it the
    workflow goes on there. Sub-processes and event sub-processes get no marker, because ZenBPM runs
-   them as child instances, and a called process gets neither marker. A marker is drawn as a
-   `bpmndi:BPMNShape` of 60 x 40, a start marker's left edge 80 points right of its start event's
-   left edge, an end marker's right edge 80 points left of its end event's right edge, with a
-   `bpmndi:BPMNEdge` for the new flow; nothing else of the diagram moves. Where an element of the
-   marker's id exists already, nothing is written, so a second rewrite of a document writes nothing.
+   them as child instances, and a called process gets neither a listener nor a marker. An end marker
+   is drawn as a `bpmndi:BPMNShape` of 60 x 40, its right edge 80 points left of its end event's right
+   edge, with a `bpmndi:BPMNEdge` for the new flow; nothing else of the diagram moves. Where an
+   element of the marker's id, or the listener, exists already, nothing is written, so a second
+   rewrite of a document writes nothing.
 5. **Unsupported constructs** are refused BEFORE deployment with a message naming file, process and
    element: signal events, conditional events, escalation events, script tasks, an instantiating
    receive task, a file with more than one executable process.
@@ -195,7 +194,7 @@ answers for the model it deploys: the tasks without the markers, with plain task
 the multi-instance elements around each which hand no item over, the start events, the elements
 which put a second token into a workflow, and the plain identifiers; the workflows on a version are
 the totals of two searches of one item (`state=active` and `state=failed`), and what older versions
-miss is read from the models (end markers, start markers, names mapped into multi-instance bodies).
+miss is read from the models (end markers, start listeners, names mapped into multi-instance bodies).
 Every model question of a start (`openTaskCount`, the held messages, the declared processes, the
 catalog) reads through one cache per adapter id, `ZenBpmHeldModels`, keyed by definition key, so a
 start reads each model once (decision 56).
@@ -245,7 +244,7 @@ at-least-once.
 1. where the core hands a `workflowId` (from the start row, a task record or the election cache):
    `GET /v1/process-instances/<workflowId>`; an `active` or `failed` instance of one of the scope's
    scoped process ids whose id variable or business key is `<id>` -> ACTIVE. Every other answer
-   (another state, process or aggregate, a 404, a 502 for a key of another partition, any failure,
+   (another state, process or aggregate, a 404, also for a key of another partition, any failure,
    an id which is no positive number) falls through to step 2: the key may shorten a YES, never turn
    a negative into UNKNOWN_TO_BPMS (`ADAPTER-AUTHORS.md` 4.1);
 2. for each plain process id of the scope, stopping at the first which runs:
@@ -271,8 +270,8 @@ from `createdFrom = plannedAt` instead. A lookup which would read more than
 (`ZenBpmMessageStartScan`).
 
 `awarenessOfTask` / `awarenessOfUserTask`: a task id which is no positive number -> UNKNOWN without
-a request; `GET /v1/jobs/{key}`; 404 -> UNKNOWN; a 502 -> `GET /system/status`, a key of a partition
-it does not report -> UNKNOWN, a status naming no partition tells nothing (decision 32); a job of
+a request; `GET /v1/jobs/{key}`; 404 -> UNKNOWN, also for a key of a partition the engine does not
+have (decision 69); a job of
 the other kind -> UNKNOWN without reading its instance (`elementType` `USER_TASK` is a user task,
 every other type a task, decision 51); then the job's instance through the cache; instance not
 in scope -> UNKNOWN; job `active` or `failed` -> ACTIVE, `completed` or `terminated` -> COMPLETED;
@@ -376,7 +375,7 @@ is skipped by the core's own probe before either phase; one to a workflow which 
 element is answered 404 like one which has not reached it, and so repeated until the window ran out
 (GAPS 5). `START_WORKFLOW_BY_MESSAGE`
 publishes without a key, with the shared values and the id variable; `POST /v1/messages` returns no
-instance key, so phase two reports none. The `vanillabp__started` marker after the message start event (decision 26)
+instance key, so phase two reports none. The start listener of the message start event (decision 70)
 reports the instance key to the core, which writes it into the start row. The instance itself has no
 business key (GAPS 1, E13.4); `message-start-lookup: scan` stays an opt-in for what the start row
 cannot cover until E13.4 lands, and `refuse` refuses every start by a message in phase one. Phase
@@ -449,7 +448,8 @@ a held model gives to a user task is handed to the poller from the same read.
 
 ### 4.7 Workflow ended and BPMS-initiated start
 
-Both arrive as ordinary jobs of the marker tasks (section 3, step 4), served by two dedicated handlers:
+Both arrive as ordinary jobs, of the end markers and of the start listeners (section 3, step 4),
+served by two dedicated handlers:
 
 - `ZenBpmWorkflowEndedHandler` (decision 52), which the module's `ZenBpmJobHandler` hands the job
   of an end marker, inside the module's drain and under the renewal of its lock. A terminate end
@@ -473,19 +473,19 @@ Both arrive as ordinary jobs of the marker tasks (section 3, step 4), served by 
   claimed process wherever the module subscribes a type, and a marker where nobody listens to the
   end any more is completed without a report (decision 52).
 - `ZenBpmBpmsInitiatedStartHandler` (decisions 25 and 46), which the module's `ZenBpmJobHandler`
-  hands the job of a start marker, inside the module's drain and under the renewal of its lock: the
-  context carries the start event and its kind (remembered per process while wiring), the job's
+  hands the job of a start listener, inside the module's drain and under the renewal of its lock:
+  the context carries the start event, which is the job's element, and its kind (remembered per process while wiring), the job's
   variables with the id variable the instance holds now (the engine hands a job out with the
   variables it was created with, so an id written later is read from the instance through the
-  instance cache), `nativeInstanceId` = the job's instance, which is the workflow's root because a
-  marker sits in the process itself, the version, sync mode FULL and the instance's business key
+  instance cache), `nativeInstanceId` = the job's instance, which is the workflow's root because the
+  listener sits on a start event of the process itself, the version, sync mode FULL and the instance's business key
   where it has a non-empty one; there is no start time and nothing derives an id.
   `startWorkflowByBpms` builds the aggregate through the application's `@WorkflowStartedByBpms`
   method where the instance carries no name, and writes the start row with the instance key in every
   case but a refusal. Wherever the instance does not carry the result's id under its name, the
   handler writes `result.variables()` with `PATCH /v1/process-instances/{key}/variables`, then
-  completes the marker job without variables. A redelivery after the update, and the marker of a
-  workflow the application started itself, find the id and write nothing; a read a lagging node
+  completes the listener's job without variables. A redelivery after the update, and the start report
+  of a workflow the application started itself, find the id and write nothing; a read a lagging node
   answers before it saw the update is the one way left to a second aggregate (decision 46). A
   refusal or a method which threw fails the job like a task's handler (decision 27), with the
   `retry-backoff` resolved for the name `vanillabp__started`. A call activity which calls a process
@@ -603,7 +603,8 @@ org.pbinitiative.zenbpmadapter
   model/ZenBpmScoping                  use-prefix rewrite (from PeaScoping)
   model/ZenBpmCorrelationKeys          subscription injection, start/catch collision check
   model/ZenBpmTaskParameters           input-mapping injection from taskParameterNames
-  model/ZenBpmMarkerTasks              ended/started marker insertion incl. DI shapes
+  model/ZenBpmMarkerTasks              end marker insertion incl. DI shapes
+  model/ZenBpmStartListeners           start listener on every top-level start event
   model/ZenBpmUnsupportedConstructs    refusals before deployment
   model/ZenBpmModelExpressions         the model's expressions with their place, for the core
   deployment/ZenBpmDeploymentService   AdapterDeploymentService<ZenBpmBpmnModel, ZenBpmProcessingContext>
@@ -622,7 +623,7 @@ org.pbinitiative.zenbpmadapter
   wiring/ZenBpmUserTaskPoller          section 4.6: looks for the user tasks, once per adapter id
   wiring/ZenBpmUserTaskNotifier        section 4.6: tells a module's application about a user task
   wiring/ZenBpmWorkflowEndedHandler    marker job -> WorkflowEndedInvoker
-  wiring/ZenBpmBpmsInitiatedStartHandler marker job -> BpmsInitiatedStartInvoker
+  wiring/ZenBpmBpmsInitiatedStartHandler start listener job -> BpmsInitiatedStartInvoker
   wiring/ZenBpmMultiInstance           getMultiInstances: the body's iterations (children or jobs), decision 54
   wiring/ZenBpmDrain                   handlers in flight per module
   health/ZenBpmHealth

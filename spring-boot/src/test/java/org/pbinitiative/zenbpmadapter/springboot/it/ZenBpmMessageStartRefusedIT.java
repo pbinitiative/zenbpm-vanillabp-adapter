@@ -82,7 +82,7 @@ class ZenBpmMessageStartRefusedIT {
                         message 'postcardPosted': vanillabp.adapters.zenbpm.message-start-lookup is 'refuse'. ZenBPM \
                         gives a workflow it starts by a message no business key, and none can be set afterwards (a \
                         gap of the engine which GAPS.md of zenbpm-vanillabp-adapter lists), so the adapter finds such \
-                        a workflow only through the instance key its start marker writes into the start row of the \
+                        a workflow only through the instance key its start report writes into the start row of the \
                         aggregate. Set the key to 'start-row', the default, to start it and find it that way, or to \
                         'scan' to find a running one also where the start row does not know it yet.""", refusal
                         .getMessage()),

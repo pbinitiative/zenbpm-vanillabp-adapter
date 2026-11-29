@@ -119,7 +119,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                         "shop__Orders__charge",
                         "shop__Orders__ship",
                         "shop__Orders__pack",
-                        // the start markers of the claimed process, which starts a workflow of its own
+                        // the start listeners of the claimed process, which starts a workflow of its own
                         "vanillabp__started__shop__Orders",
                         "shop__OrdersBeforeTheRename__charge",
                         "shop__OrdersBeforeTheRename__refund",
@@ -327,7 +327,7 @@ class ZenBpmDeclaredProcessWorkersTest {
     }
 
     @Test
-    @DisplayName("A declared process id whose methods are all wired by element id is named with both ways out, and the engine is asked only for the start and end markers of the models it holds, of which none carries one here")
+    @DisplayName("A declared process id whose methods are all wired by element id is named with both ways out, and the engine is asked only for the start listeners and end markers of the models it holds, of which none carries one here")
     void aDeclaredIdWiredByElementIdIsNamedWithBothWaysOut(final CapturedOutput output) throws Exception {
         final var held = "shop__%s".formatted(DECLARED);
         theEngineHolds(held, model(held, "shop__%s__charge".formatted(DECLARED), null));
@@ -356,7 +356,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                         .block(StartupTopic.DEPLOYED_VERSIONS)
                         .contains(
                                 """
-                                        The start and end markers of the models the engine holds under that id are served all \
+                                        The start listeners and end markers of the models the engine holds under that id are served all \
                                         the same, because they need no task definition."""),
                         report::drawn),
                 () -> assertFalse(context
@@ -370,20 +370,21 @@ class ZenBpmDeclaredProcessWorkersTest {
                         report::drawn),
                 () -> assertTrue(report
                         .block(StartupTopic.DEPLOYED_VERSIONS)
-                        .contains("""
-                                Either wire those methods by task definition ('@WorkflowTask(taskDefinition = ...)', \
-                                which is what the model's 'zenbpm:taskDefinition' carries), or keep deploying the old \
-                                model under its old id until those workflows have ended. The start and end markers of \
-                                the models the engine holds under that id are served all the same, because they need \
-                                no task definition."""),
+                        .contains(
+                                """
+                                        Either wire those methods by task definition ('@WorkflowTask(taskDefinition = ...)', \
+                                        which is what the model's 'zenbpm:taskDefinition' carries), or keep deploying the old \
+                                        model under its old id until those workflows have ended. The start listeners and end markers of \
+                                        the models the engine holds under that id are served all the same, because they need \
+                                        no task definition."""),
                         report::drawn));
     }
 
     @Test
-    @DisplayName("The start markers of a held model are served where every method serving the declared id is wired by element id, because a start marker needs no task definition")
-    void theStartMarkersOfAnIdWiredByElementIdAreServed() throws Exception {
+    @DisplayName("The start listeners of a held model are served where every method serving the declared id is wired by element id, because a start listener needs no task definition")
+    void theStartListenersOfAnIdWiredByElementIdAreServed() throws Exception {
         final var held = "shop__%s".formatted(DECLARED);
-        theEngineHolds(held, modelWithStartMarkers(held));
+        theEngineHolds(held, modelWithStartListeners(held));
         final var deploymentService = deploymentService(NameClashAvoidance.USE_PREFIX, TestWiring
                 .claiming("Orders")
                 .servedElsewhere("Notify")
@@ -399,7 +400,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                 () -> assertEquals(Map.of("Placed", BpmsStartTrigger.Kind.NONE), context
                         .wiredProcesses()
                         .get(DECLARED)
-                        .startMarkers()),
+                        .startReports()),
                 () -> assertEquals(Set.of(), context
                         .wiredProcesses()
                         .get(DECLARED)
@@ -409,8 +410,8 @@ class ZenBpmDeclaredProcessWorkersTest {
     }
 
     @Test
-    @DisplayName("The held models of a declared process id whose methods are all wired by element id which cannot be read leave its start markers unserved, which a warning of the start about the infrastructure says")
-    void theStartMarkersOfAnIdWiredByElementIdWhoseModelsCannotBeReadAreAWarn(final CapturedOutput output) {
+    @DisplayName("The held models of a declared process id whose methods are all wired by element id which cannot be read leave its start listeners unserved, which a warning of the start about the infrastructure says")
+    void theStartListenersOfAnIdWiredByElementIdWhoseModelsCannotBeReadAreAWarn(final CapturedOutput output) {
         rest.answers("GET", "/v1/process-definitions", 503, null);
         final var deploymentService = deploymentService(NameClashAvoidance.USE_PREFIX, TestWiring
                 .claiming("Orders")
@@ -427,19 +428,21 @@ class ZenBpmDeclaredProcessWorkersTest {
                         .containsKey(DECLARED)),
                 () -> assertTrue(report
                         .block(StartupTopic.INFRASTRUCTURE)
-                        .contains("""
-                                %sThe models the engine holds as 'shop__OrdersBeforeTheRename' could not be read \
-                                (GET /v1/process-definitions was answered with status 503), so the start and end \
-                                markers they may carry are not served. Where the engine did not answer, check that it \
-                                does; the next start of the application reads them again.""".formatted(ENTRY)),
+                        .contains(
+                                """
+                                        %sThe models the engine holds as 'shop__OrdersBeforeTheRename' could not be read \
+                                        (GET /v1/process-definitions was answered with status 503), so the start listeners and \
+                                        end markers they may carry are not served. Where the engine did not answer, check that it \
+                                        does; the next start of the application reads them again."""
+                                        .formatted(ENTRY)),
                         report::drawn));
     }
 
     @Test
-    @DisplayName("Where the platform hands no invoker of starts, neither a declared process id with task definitions nor one without serves the start markers of its held models, because nothing could answer their jobs")
-    void withoutAnInvokerOfStartsNoStartMarkerIsServed(final CapturedOutput output) throws Exception {
+    @DisplayName("Where the platform hands no invoker of starts, neither a declared process id with task definitions nor one without serves the start listeners of its held models, because nothing could answer their jobs")
+    void withoutAnInvokerOfStartsNoStartListenerIsServed(final CapturedOutput output) throws Exception {
         final var held = "shop__%s".formatted(DECLARED);
-        theEngineHolds(held, modelWithStartMarkers(held));
+        theEngineHolds(held, modelWithStartListeners(held));
         final var wiring = TestWiring
                 .claiming("Orders")
                 .servedElsewhere("Notify")
@@ -457,7 +460,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                 () -> assertEquals(Map.of(), context
                         .wiredProcesses()
                         .get(DECLARED)
-                        .startMarkers()),
+                        .startReports()),
                 () -> assertTrue(stream
                         .call(0)
                         .subscriptions(4)
@@ -467,11 +470,11 @@ class ZenBpmDeclaredProcessWorkersTest {
                                 .startsWith("vanillabp__started__"))),
                 () -> assertFalse(output
                         .getOutOfThisTest()
-                        .contains("of the start markers of"), output::getOutOfThisTest));
+                        .contains("of the start listeners of"), output::getOutOfThisTest));
     }
 
     @Test
-    @DisplayName("Where the platform hands no invoker of starts, a declared process id whose methods are all wired by element id asks the engine nothing, and its WARN promises no start marker")
+    @DisplayName("Where the platform hands no invoker of starts, a declared process id whose methods are all wired by element id asks the engine nothing, and its WARN promises no start listener")
     void withoutAnInvokerOfStartsAnIdWiredByElementIdAsksTheEngineNothing(final CapturedOutput output) {
         final var wiring = TestWiring
                 .claiming("Orders")
@@ -496,7 +499,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                         .contains("until those workflows have ended.\n"), output::getOutOfThisTest),
                 () -> assertFalse(output
                         .getOutOfThisTest()
-                        .contains("The start markers of the models the engine holds"), output::getOutOfThisTest));
+                        .contains("The start listeners of the models the engine holds"), output::getOutOfThisTest));
     }
 
     @Test
@@ -639,10 +642,10 @@ class ZenBpmDeclaredProcessWorkersTest {
     }
 
     @Test
-    @DisplayName("The start markers a held model carries are served, with the start events of the held models which carry them, so a workflow started right before the rename passes its marker; a held model without markers adds none")
-    void theStartMarkersOfAHeldModelAreServed() throws Exception {
+    @DisplayName("The start listeners a held model carries are served, with the start events of the held models which carry them, so a workflow started right before the rename passes its start event; a held model without markers adds none")
+    void theStartListenersOfAHeldModelAreServed() throws Exception {
         final var held = "shop__%s".formatted(DECLARED);
-        theEngineHolds(held, model(held, "shop__%s__charge".formatted(DECLARED), null), modelWithStartMarkers(
+        theEngineHolds(held, model(held, "shop__%s__charge".formatted(DECLARED), null), modelWithStartListeners(
                 held));
         final var deploymentService = deploymentService(NameClashAvoidance.USE_PREFIX, TestWiring
                 .claiming("Orders")
@@ -659,7 +662,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                 () -> assertEquals(Map.of("Placed", BpmsStartTrigger.Kind.NONE), context
                         .wiredProcesses()
                         .get(DECLARED)
-                        .startMarkers()),
+                        .startReports()),
                 () -> assertTrue(jobTypesOf(subscribed).contains("vanillabp__started__shop__OrdersBeforeTheRename"),
                         () -> jobTypesOf(subscribed).toString()));
     }
@@ -735,10 +738,10 @@ class ZenBpmDeclaredProcessWorkersTest {
     }
 
     @Test
-    @DisplayName("Where the platform hands an invoker of starts and none of ends, a declared process id whose methods are all wired by element id serves the start markers of its held models and not their end markers, and its WARN says so")
-    void withoutAnInvokerOfEndsTheStartMarkersAloneAreServed(final CapturedOutput output) throws Exception {
+    @DisplayName("Where the platform hands an invoker of starts and none of ends, a declared process id whose methods are all wired by element id serves the start listeners of its held models and not their end markers, and its WARN says so")
+    void withoutAnInvokerOfEndsTheStartListenersAloneAreServed(final CapturedOutput output) throws Exception {
         final var held = "shop__%s".formatted(DECLARED);
-        theEngineHolds(held, modelWithStartMarkers(held), modelWithEndMarkers(held));
+        theEngineHolds(held, modelWithStartListeners(held), modelWithEndMarkers(held));
         final var wiring = TestWiring
                 .claiming("Orders")
                 .servedElsewhere("Notify")
@@ -754,7 +757,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                 () -> assertEquals(Set.of("Placed"), context
                         .wiredProcesses()
                         .get(DECLARED)
-                        .startMarkers()
+                        .startReports()
                         .keySet()),
                 () -> assertEquals(Map.of(), context
                         .wiredProcesses()
@@ -763,7 +766,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                 () -> assertTrue(output
                         .getOutOfThisTest()
                         .contains("""
-                                The start markers of the models the engine holds under that id are served all the \
+                                The start listeners of the models the engine holds under that id are served all the \
                                 same, because they need no task definition."""), output::getOutOfThisTest));
     }
 
@@ -804,7 +807,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                 () -> assertTrue(output
                         .getOutOfThisTest()
                         .contains(
-                                "The start and end markers of the models the engine holds under that id are served all the same, because they need no task definition."),
+                                "The start listeners and end markers of the models the engine holds under that id are served all the same, because they need no task definition."),
                         output::getOutOfThisTest),
                 () -> assertTrue(output
                         .getOutOfThisTest()
@@ -841,10 +844,10 @@ class ZenBpmDeclaredProcessWorkersTest {
     }
 
     @Test
-    @DisplayName("The start markers of a held model are served also where none of the task definitions the methods name is served")
-    void theStartMarkersAreServedWithoutATaskTypeOfTheId(final CapturedOutput output) throws Exception {
+    @DisplayName("The start listeners of a held model are served also where none of the task definitions the methods name is served")
+    void theStartListenersAreServedWithoutATaskTypeOfTheId(final CapturedOutput output) throws Exception {
         final var held = "shop__%s".formatted(DECLARED);
-        theEngineHolds(held, modelWithStartMarkers(held));
+        theEngineHolds(held, modelWithStartListeners(held));
         final var deploymentService = deploymentService(NameClashAvoidance.USE_PREFIX, TestWiring
                 .claiming("Orders")
                 .servedElsewhere("Notify")
@@ -870,7 +873,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                                         INFO  o.p.z.d.ZenBpmDeclaredProcessWorkers - ZenBPM[orders]: workflow module 'shop' declares \
                                         BPMN process 'OrdersBeforeTheRename' without deploying a model under it, and the engine holds it \
                                         as 'shop__OrdersBeforeTheRename': its workflows are served by the job type \
-                                        'vanillabp__started__shop__OrdersBeforeTheRename' of the start markers of [Placed]. A job of \
+                                        'vanillabp__started__shop__OrdersBeforeTheRename' of the start listeners of [Placed]. A job of \
                                         those workflows"""),
                         output::getOutOfThisTest),
                 () -> assertTrue(output
@@ -1021,7 +1024,7 @@ class ZenBpmDeclaredProcessWorkersTest {
                 models.length));
     }
 
-    // a version of the process held under the declared id, without start markers: a start event, a
+    // a version of the process held under the declared id, without start listeners: a start event, a
     // service task, without a task definition where no type is given for it, and a user task where
     // a type is given for one, without a task definition where the type given is empty
     private static String model(
@@ -1050,18 +1053,21 @@ class ZenBpmDeclaredProcessWorkersTest {
                 userTask);
     }
 
-    // a version of the process held under the declared id which an earlier version of this adapter
-    // gave a start marker
-    private static String modelWithStartMarkers(final String held) {
+    // a version of the process held under the declared id which this build of the adapter gave a
+    // start listener on its start event
+    private static String modelWithStartListeners(final String held) {
         return """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
                     xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="held" targetNamespace="test">
                   <bpmn:process id="%s" isExecutable="true">
-                    <bpmn:startEvent id="Placed" />
-                    <bpmn:serviceTask id="vanillabp__started__Placed">
-                      <bpmn:extensionElements><zenbpm:taskDefinition type="vanillabp__started__%s" /></bpmn:extensionElements>
-                    </bpmn:serviceTask>
+                    <bpmn:startEvent id="Placed">
+                      <bpmn:extensionElements>
+                        <zenbpm:executionListeners>
+                          <zenbpm:executionListener eventType="end" type="vanillabp__started__%s" />
+                        </zenbpm:executionListeners>
+                      </bpmn:extensionElements>
+                    </bpmn:startEvent>
                     <bpmn:serviceTask id="Work">
                       <bpmn:extensionElements><zenbpm:taskDefinition type="shop__%s__charge" /></bpmn:extensionElements>
                     </bpmn:serviceTask>

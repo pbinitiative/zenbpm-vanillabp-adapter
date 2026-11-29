@@ -149,7 +149,7 @@ class ZenBpmInboundIdempotencyIT {
         // them, which the adapter meets as extensions nobody answers. The completions do not arrive
         // either until the case says so; a 500 is no failure the adapter repeats, so each run
         // gives up its completion at once and leaves the job to its lock. Both are refused once the
-        // first print waits, so the job of the start marker in front of it is answered
+        // first print waits, so the job of the start listener before it is answered
         PrintingGate.holdUntilReleased(ticketId, 2);
 
         final var instance = start(ticketId);
@@ -199,7 +199,7 @@ class ZenBpmInboundIdempotencyIT {
     void aRefusedCompletionIsSentAgainForTheNextDelivery(final CapturedOutput output) {
         final var ticketId = uniqueTicketId();
         // a 500 is no failure the adapter repeats, so the job is left to its lock. The completion is
-        // refused once the print waits, so the job of the start marker in front of it is answered
+        // refused once the print waits, so the job of the start listener before it is answered
         PrintingGate.holdUntilReleased(ticketId, 1);
 
         final var instance = start(ticketId);

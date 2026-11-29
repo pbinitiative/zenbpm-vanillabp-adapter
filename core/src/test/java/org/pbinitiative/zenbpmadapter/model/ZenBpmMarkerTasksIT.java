@@ -39,12 +39,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
- * The markers on the pinned engine: the fixture <code>models/markers.bpmn</code>, rewritten with its
- * start and end markers, deploys, and nothing of a workflow runs before the job of its start marker
- * is completed, whether a request or a message started it. The marker's job carries the variables
- * of the instance, an instance started by a request without a business key or by a message carries
- * none, and a variable written into the instance while it waits at the marker reaches the task
- * behind it. A workflow which reaches a plain or a terminate end event of its own waits at the end
+ * The start listeners and the end markers on the pinned engine: the fixture
+ * <code>models/markers.bpmn</code>, rewritten with its start listeners and end markers, deploys, and
+ * nothing of a workflow runs before the job of the listener on its start event is completed, whether
+ * a request or a message started it. The listener's job stands on the start event and carries the
+ * variables of the instance, an instance started by a request without a business key or by a
+ * message carries none, and a variable written into the instance while it waits at the start event
+ * reaches the task behind it. A workflow which reaches a plain or a terminate end event of its own waits at the end
  * event's marker, and completes once the marker's job is completed. At an error end event which
  * nothing catches, which gets no marker, the engine raises an incident and the instance does not
  * end.
@@ -53,7 +54,7 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 @Testcontainers(disabledWithoutDocker = true)
 class ZenBpmMarkerTasksIT {
 
-    private static final String JOB_TYPE = ZenBpmMarkerTasks.startMarkerJobType("Orders");
+    private static final String JOB_TYPE = ZenBpmStartListeners.jobTypeOf("Orders");
 
     private static final String END_JOB_TYPE = ZenBpmMarkerTasks.endMarkerJobType("Orders");
 
@@ -70,7 +71,7 @@ class ZenBpmMarkerTasksIT {
         configuration.setRestAddress(ENGINE.restAddress());
         rest = new ZenBpmRestClient("markers", configuration);
         final var model = read();
-        ZenBpmMarkerTasks.insertStartMarkers(model, JOB_TYPE);
+        ZenBpmStartListeners.write("shop", model, JOB_TYPE);
         ZenBpmMarkerTasks.insertEndMarkers(model, END_JOB_TYPE);
         rest.deployBpmn(ZenBpmModelWriter.bytesOf(model));
     }
@@ -81,15 +82,15 @@ class ZenBpmMarkerTasksIT {
     }
 
     @Test
-    @DisplayName("A workflow started by a request waits at the marker of its plain start event, whose job carries its variables; what is written into it meanwhile reaches the task behind")
-    void aPlainStartWaitsAtItsMarker() {
+    @DisplayName("A workflow started by a request waits at the listener of its plain start event, whose job stands on the start event and carries its variables; what is written into it meanwhile reaches the task behind")
+    void aPlainStartWaitsAtItsListener() {
         final var started = rest.createInstance(CreateInstanceRequest
                 .latestVersionOf("Orders")
                 .withVariables(Map.of("orderId", "order-1")));
-        final var marker = waitingJobOf(started.key());
+        final var listener = waitingJobOf(started.key());
 
         rest.patchVariables(started.key(), Map.of("id", "order-1"));
-        rest.completeJob(marker.key(), null);
+        rest.completeJob(listener.key(), null);
         final var weigh = eventually(() -> rest
                 .jobs(JobFilter
                         .anyJob()
@@ -101,9 +102,10 @@ class ZenBpmMarkerTasksIT {
 
         assertAll(
                 () -> assertNull(started.businessKey()),
-                () -> assertEquals(JOB_TYPE, marker.type()),
-                () -> assertEquals("vanillabp__started__Plain", marker.elementId()),
-                () -> assertEquals("order-1", marker
+                () -> assertEquals(JOB_TYPE, listener.type()),
+                () -> assertEquals("Plain", listener.elementId()),
+                () -> assertEquals("START_EVENT", listener.elementType()),
+                () -> assertEquals("order-1", listener
                         .inputVariables()
                         .get("orderId")),
                 () -> assertEquals("order-1", weigh
@@ -112,26 +114,26 @@ class ZenBpmMarkerTasksIT {
     }
 
     @Test
-    @DisplayName("A workflow started by a message waits at the marker of its message start event")
-    void aMessageStartWaitsAtItsMarker() {
+    @DisplayName("A workflow started by a message waits at the listener of its message start event")
+    void aMessageStartWaitsAtItsListener() {
         rest.publishMessage("ordered", null, Map.of("orderId", "order-2"));
 
-        final var marker = eventually(() -> rest
+        final var listener = eventually(() -> rest
                 .jobs(JobFilter
                         .anyJob()
                         .withJobType(JOB_TYPE))
                 .items()
                 .stream()
-                .filter(job -> "vanillabp__started__ByMessage".equals(job.elementId()))
+                .filter(job -> "ByMessage".equals(job.elementId()))
                 .findFirst());
 
         assertAll(
-                () -> assertEquals(JobRef.State.ACTIVE, marker.state()),
-                () -> assertEquals("order-2", marker
+                () -> assertEquals(JobRef.State.ACTIVE, listener.state()),
+                () -> assertEquals("order-2", listener
                         .inputVariables()
                         .get("orderId")),
                 () -> assertNull(rest
-                        .instance(marker.instanceKey())
+                        .instance(listener.instanceKey())
                         .orElseThrow()
                         .businessKey()));
     }
@@ -145,7 +147,7 @@ class ZenBpmMarkerTasksIT {
         final String endEvent,
         final boolean rejected
     ) {
-        final var started = startedPastItsStartMarker(endEvent, rejected, false);
+        final var started = startedPastItsStartListener(endEvent, rejected, false);
 
         final var marker = eventually(() -> activeJobOf(started, END_JOB_TYPE));
         final var whileItWaits = rest
@@ -166,7 +168,7 @@ class ZenBpmMarkerTasksIT {
     @Test
     @DisplayName("At an error end event which nothing catches, which gets no marker, the engine raises an incident, and the instance stays active with no token left")
     void anUncaughtErrorEndEventRaisesAnIncident() {
-        final var started = startedPastItsStartMarker("Lost", false, true);
+        final var started = startedPastItsStartListener("Lost", false, true);
 
         final var incident = eventually(() -> Optional
                 .of(ENGINE.json("/v1/process-instances/%d/incidents".formatted(started)))
@@ -193,9 +195,9 @@ class ZenBpmMarkerTasksIT {
                         .items()));
     }
 
-    // started by a request and taken past its start marker and its task, so it goes on to the end
+    // started by a request and taken past its start listener and its task, so it goes on to the end
     // event the variables lead to
-    private static long startedPastItsStartMarker(
+    private static long startedPastItsStartListener(
         final String endEvent,
         final boolean rejected,
         final boolean lost

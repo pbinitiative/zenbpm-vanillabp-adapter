@@ -23,8 +23,7 @@ import lombok.extern.slf4j.Slf4j;
  * to is not: another state, because an aggregate may carry a second workflow once its first ended
  * and the key may name the first; another process or another aggregate, because the core hands the
  * same key to every adapter it asks; a <code>404</code>, which cannot tell an ended workflow from one
- * the engine never held; a <code>502</code>, which the engine answers for a key of a partition it
- * does not have; and any failure. A workflow the engine started has no business key, so the key is
+ * the engine never held, also for a key of a partition the engine does not have; and any failure. A workflow the engine started has no business key, so the key is
  * the only way to find it, see decision 25 in the repository's DECISIONS.md.
  */
 @Slf4j

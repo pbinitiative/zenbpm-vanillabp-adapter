@@ -21,6 +21,8 @@ import org.pbinitiative.zenbpmadapter.client.ZenBpmErrors;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmFindings;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmMarkerTasks;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmModelReader;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmStartListeners;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmStartReports;
 
 import io.vanillabp.integration.adapter.spi.AdapterCollaborators;
 import io.vanillabp.integration.adapter.spi.workflowtask.BpmnTaskSpec;
@@ -56,14 +58,14 @@ import lombok.extern.slf4j.Slf4j;
  * multi-instance body only what the model held maps into it, which the version of the application
  * that deployed it wrote for the names its methods read then.
  * <p>
- * Where a model held under the id carries start markers, which an earlier version of the
- * application wrote, its start markers are served as well, with the start events of every held
- * model which carries them, see decision 46 in the repository's DECISIONS.md: a workflow started
- * right before the rename may still wait at its marker. So are its end markers, with the end events
- * which carry them, where the platform wants to hear about the end of the id's workflows, see
- * decision 52 in the repository's DECISIONS.md: those workflows reach them far more often. A marker
- * needs no task definition, so the held models are read for markers also where no method serving
- * the id names one, and not where the platform hears neither a start nor an end of a workflow of the
+ * Where a model held under the id carries start listeners, which an earlier version of the
+ * application wrote, their jobs are served as well, with the start events of every held model which
+ * carries them, see decision 46 in the repository's DECISIONS.md: a workflow started right before
+ * the rename may still wait at its start event. So are its end markers, with the end events which
+ * carry them, where the platform wants to hear about the end of the id's workflows, see decision 52
+ * in the repository's DECISIONS.md: those workflows reach them far more often. A start listener and
+ * an end marker need no task definition, so the held models are read for them also where no method
+ * serving the id names one, and not where the platform hears neither a start nor an end of a workflow of the
  * id.
  */
 @Slf4j
@@ -151,7 +153,7 @@ final class ZenBpmDeclaredProcessWorkers {
                     startsAreHeard, endsMayBeReported)));
             final var held = startsAreHeard || endsMayBeReported ? markersHeld(workflowModuleId, scope, scopedProcessId,
                     startsAreHeard, endsMayBeReported) : new HeldTypes(Set.of(), Set.of(), Map.of(), Map.of());
-            return new DeclaredProcess(bpmnProcessId, scopedProcessId, Map.of(), held.startMarkers(), held
+            return new DeclaredProcess(bpmnProcessId, scopedProcessId, Map.of(), held.startReports(), held
                     .endMarkers(), Map.of());
         }
         final HeldTypes types;
@@ -200,7 +202,7 @@ final class ZenBpmDeclaredProcessWorkers {
         }
         report(workflowModuleId, bpmnProcessId, scopedProcessId, served, types, subscribedBefore, userTasks);
         warnAboutWhatIsNotServed(scope, scopedProcessId, heldNowhere, sharedWithATask);
-        return new DeclaredProcess(bpmnProcessId, scopedProcessId, served, types.startMarkers(), types
+        return new DeclaredProcess(bpmnProcessId, scopedProcessId, served, types.startReports(), types
                 .endMarkers(), userTasks);
     }
 
@@ -244,9 +246,9 @@ final class ZenBpmDeclaredProcessWorkers {
         final boolean endsMayBeReported
     ) {
         if (startsAreHeard && endsMayBeReported) {
-            return "start and end markers";
+            return "start listeners and end markers";
         }
-        return startsAreHeard ? "start markers" : "end markers";
+        return startsAreHeard ? "start listeners" : "end markers";
     }
 
     // the types the held models give to a user task of the task definition: its scoped type, and
@@ -275,9 +277,9 @@ final class ZenBpmDeclaredProcessWorkers {
     ) {
         final var taskTypes = new TreeSet<String>();
         final var userTaskTypes = new TreeSet<String>();
-        final var startMarkers = new LinkedHashMap<String, BpmsStartTrigger.Kind>();
+        final var startReports = new LinkedHashMap<String, BpmsStartTrigger.Kind>();
         final var endMarkers = new LinkedHashMap<String, ZenBpmMarkerTasks.Ending>();
-        final var startMarkerJobType = ZenBpmMarkerTasks.startMarkerJobType(scopedProcessId);
+        final var startReportJobType = ZenBpmStartListeners.jobTypeOf(scopedProcessId);
         final var endMarkerJobType = ZenBpmMarkerTasks.endMarkerJobType(scopedProcessId);
         final var rest = factory.rest();
         for (final var version : rest.processDefinitions(scopedProcessId, false)) {
@@ -288,13 +290,15 @@ final class ZenBpmDeclaredProcessWorkers {
                     .forEach(model -> {
                         typesOf(model.tasks(), taskTypes);
                         typesOf(model.userTasks(), userTaskTypes);
-                        if (startsAreHeard && model
-                                .tasks()
-                                .stream()
-                                .anyMatch(task -> startMarkerJobType.equals(task.taskDefinition()))) {
+                        if (startsAreHeard) {
+                            // the listeners on the start events, see decision 70 in the
+                            // repository's DECISIONS.md
+                            final var reporting = ZenBpmStartReports.of(model, startReportJobType);
                             model
                                     .startEvents()
-                                    .forEach(startEvent -> startMarkers.putIfAbsent(startEvent.elementId(), startEvent
+                                    .stream()
+                                    .filter(startEvent -> reporting.contains(startEvent.elementId()))
+                                    .forEach(startEvent -> startReports.putIfAbsent(startEvent.elementId(), startEvent
                                             .kind()));
                         }
                         if (endsMayBeReported && model
@@ -307,7 +311,7 @@ final class ZenBpmDeclaredProcessWorkers {
                         }
                     });
         }
-        return new HeldTypes(taskTypes, userTaskTypes, startMarkers, endMarkers);
+        return new HeldTypes(taskTypes, userTaskTypes, startReports, endMarkers);
     }
 
     private static void typesOf(
@@ -343,12 +347,12 @@ final class ZenBpmDeclaredProcessWorkers {
             servedBy.add("the job types %s which the deployed processes subscribe".formatted(sharing));
         }
         if (!types
-                .startMarkers()
+                .startReports()
                 .isEmpty()) {
-            servedBy.add("the job type '%s' of the start markers of %s".formatted(ZenBpmMarkerTasks
-                    .startMarkerJobType(scopedProcessId),
+            servedBy.add("the job type '%s' of the start listeners of %s".formatted(ZenBpmStartListeners
+                    .jobTypeOf(scopedProcessId),
                     new TreeSet<>(types
-                            .startMarkers()
+                            .startReports()
                             .keySet())));
         }
         if (!types
@@ -415,8 +419,8 @@ final class ZenBpmDeclaredProcessWorkers {
      * @param scopedBpmnProcessId The id under which the engine holds it
      * @param jobTypes The job type which serves each task definition the methods serving the id
      *            name, as the engine knows it, empty where nothing does
-     * @param startMarkers The start events of the held models which carry start markers, each with
-     *            what triggers it, empty where none does
+     * @param startReports The start events of the held models which report their start, through
+     *            a start listener, each with what triggers it, empty where none does
      * @param endMarkers The end events of the held models which carry end markers, each with how
      *            much of the workflow it ends, empty where none does
      * @param userTaskTypes The job type of a user task of a held model for each task definition the
@@ -427,7 +431,7 @@ final class ZenBpmDeclaredProcessWorkers {
         String bpmnProcessId,
         String scopedBpmnProcessId,
         Map<String, String> jobTypes,
-        Map<String, BpmsStartTrigger.Kind> startMarkers,
+        Map<String, BpmsStartTrigger.Kind> startReports,
         Map<String, ZenBpmMarkerTasks.Ending> endMarkers,
         Map<String, String> userTaskTypes
     ) {
@@ -438,13 +442,13 @@ final class ZenBpmDeclaredProcessWorkers {
      *
      * @param taskTypes The types of the tasks which create a job for a worker
      * @param userTaskTypes The types of the user tasks
-     * @param startMarkers The start events of the models which carry start markers
+     * @param startReports The start events of the models which report their start
      * @param endMarkers The end events of the models which carry end markers
      */
     private record HeldTypes(
         Set<String> taskTypes,
         Set<String> userTaskTypes,
-        Map<String, BpmsStartTrigger.Kind> startMarkers,
+        Map<String, BpmsStartTrigger.Kind> startReports,
         Map<String, ZenBpmMarkerTasks.Ending> endMarkers
     ) {
     }

@@ -6,32 +6,47 @@ package org.pbinitiative.zenbpmadapter.model;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
+import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
 /**
  * Refuses a BPMN file which uses what ZenBPM cannot run, before anything is sent to the engine.
  * <p>
- * Three kinds of element are refused, each for its own reason:
+ * Four kinds of element are refused, each for its own reason:
  * <ul>
  * <li>what the engine refuses to deploy: signal, conditional, escalation, compensation and cancel
- * events on intermediate and boundary events; script, manual and plain tasks and complex gateways;
+ * events on intermediate and boundary events; script and plain tasks and complex gateways;
  * any other element with sequence flows the engine does not know, an ad-hoc sub-process or a
  * transaction for example; a sub-process with more than one start event; a non-interrupting error
  * start event; an event-based gateway with a condition or leading to anything but an intermediate
- * catch event; a boolean attribute it cannot read. The engine would refuse the file with a
+ * catch event; a multi-instance element with a completion condition; a task listener anywhere in
+ * the file; an execution listener on an element which runs none, one of an event type its element
+ * does not run, two of one element with the same event type and type, one anywhere but in the
+ * <code>executionListeners</code> of its element's own <code>extensionElements</code>, one on an
+ * element outside the flow of the process, without an id, with an id another flow node has too
+ * or without an <code>outgoing</code> reference, one without a literal type, and one whose retries
+ * or backoff is an expression or a literal the engine cannot read; a boolean attribute it cannot
+ * read. The engine runs listeners of the event
+ * types <code>start</code> and <code>end</code> on a service, send or user task, on a business
+ * rule task with a task definition and on an intermediate event which throws a message, none of
+ * them multi-instance. It runs listeners of the event type <code>end</code> on a start event
+ * directly under the process. The engine would refuse the file with a
  * <code>400</code>; refused here, the message names every element at once.</li>
  * <li>what the engine deploys and then runs differently from the model. It drops the event
  * definition of a signal or conditional start event, of a signal, escalation, compensation or cancel
  * end event, and of an error end event whose definition has no id. It evaluates a condition only on
  * a flow leaving an exclusive or inclusive gateway and only where it starts with <code>=</code>, and
  * it never takes a flow without a condition of such a gateway with more than one flow, unless it is
- * the default. It runs an element with a standard loop once, and never reads a completion condition
- * or a loop cardinality. It takes literally what Camunda 8 evaluates when it starts with
+ * the default. It runs an element with a standard loop once, and never reads a loop cardinality. It takes literally what Camunda 8 evaluates when it starts with
  * <code>=</code>: message names, called processes, job types, decision ids and candidate groups. It
  * never starts a workflow from an event-based gateway, nor from a receive task inside a
  * sub-process. And it fails on a timer written as an expression (it reads ISO 8601 only), on a
@@ -42,11 +57,19 @@ import org.w3c.dom.Node;
  * id&gt;</code>.</li>
  * <li>what would start a workflow nobody built a workflow aggregate for: a receive task of the
  * process itself with <code>instantiate="true"</code>.</li>
+ * <li>an execution listener the model brings itself where the engine runs it. Nothing of the
+ * application serves a listener of the model, so the workflow would wait at it for good, and
+ * marking it <code>implemented-externally</code> does not let it pass (see decision 70 in the
+ * repository's DECISIONS.md). Only the listener this adapter writes on a start event of the
+ * process itself passes. Through it the adapter hears that the workflow started, and a model wired
+ * before is taken again.</li>
  * </ul>
  * The first two kinds are refused in every process of the file, also in one no workflow service
  * claims, because the adapter deploys the whole file and whoever serves that process would get
- * something other than its model. The third is refused only in a claimed process: a process nobody
- * claims belongs to somebody else, who starts it as they please.
+ * something other than its model. The last two are refused only in a claimed process: a process
+ * nobody claims belongs to somebody else, who starts it as they please and serves its listeners.
+ * An execution listener on the process element itself is left to the engine, which deploys it and
+ * never runs it, in a claimed process too; a task listener there is refused as everywhere.
  * <p>
  * Boolean attributes are read as the engine reads them, see {@link ZenBpmBooleans}.
  */
@@ -56,18 +79,38 @@ public final class ZenBpmUnsupportedConstructs {
             "conditionalEventDefinition", "escalationEventDefinition", "compensateEventDefinition",
             "cancelEventDefinition");
 
-    private static final Set<String> ELEMENTS_THE_ENGINE_REFUSES = Set.of("scriptTask", "manualTask", "task",
-            "complexGateway");
+    private static final Set<String> ELEMENTS_THE_ENGINE_REFUSES = Set.of("scriptTask", "task", "complexGateway");
 
     // what the engine reads into a process or a sub-process; any other element with a sequence
     // flow it refuses
     private static final Set<String> ELEMENTS_THE_ENGINE_KNOWS = Set.of("startEvent", "endEvent", "sequenceFlow",
-            "serviceTask", "userTask", "businessRuleTask", "sendTask", "receiveTask", "parallelGateway",
+            "serviceTask", "userTask", "businessRuleTask", "sendTask", "receiveTask", "manualTask", "parallelGateway",
             "exclusiveGateway", "eventBasedGateway", "inclusiveGateway", "intermediateCatchEvent",
             "intermediateThrowEvent", "callActivity", "boundaryEvent", "subProcess");
 
+    // the flow nodes of the engine: what it reads into a process or a sub-process, but the
+    // sequence flows. Only an element of these kinds may carry an execution listener
+    private static final Set<String> FLOW_NODES = ELEMENTS_THE_ENGINE_KNOWS
+            .stream()
+            .filter(kind -> !"sequenceFlow".equals(kind))
+            .collect(Collectors.toUnmodifiableSet());
+
     private static final Set<String> ACTIVITIES = Set.of("serviceTask", "userTask", "businessRuleTask", "sendTask",
-            "receiveTask", "callActivity", "subProcess");
+            "receiveTask", "manualTask", "callActivity", "subProcess");
+
+    private static final String NOT_RUN_THERE = """
+            execution listener, which the engine runs only on a service, send or user task, a \
+            businessRuleTask with a taskDefinition and an intermediateThrowEvent with a message, none of \
+            them multi-instance, and on a start event directly under the process""";
+
+    // a retries literal as the engine reads it: an integer, which it then refuses where it is
+    // negative or larger than an int
+    private static final Pattern RETRIES = Pattern.compile("[+-]?\\d+");
+
+    // an ISO 8601 duration as the engine reads one entry of a retryBackoff, its parts in their order
+    private static final Pattern BACKOFF = Pattern.compile(
+            "P(?:(\\d+(?:[.,]\\d+)?)Y)?(?:(\\d+(?:[.,]\\d+)?)M)?(?:\\d+(?:[.,]\\d+)?W)?(?:\\d+(?:[.,]\\d+)?D)?"
+                    + "(?:T(?:\\d+(?:[.,]\\d+)?H)?(?:\\d+(?:[.,]\\d+)?M)?(?:\\d+(?:[.,]\\d+)?S)?)?");
 
     private static final Set<String> EVENTS_WHICH_CARRY_DEFINITIONS_THE_ENGINE_REFUSES = Set.of(
             "intermediateCatchEvent", "intermediateThrowEvent", "boundaryEvent");
@@ -95,15 +138,19 @@ public final class ZenBpmUnsupportedConstructs {
      * @param workflowModuleId The workflow module the file belongs to
      * @param model The model of the file, as it was read
      * @param claimed Whether a workflow service of the application claims the process of the file
+     * @param startReportType The job type of the listener through which this adapter hears that a
+     *            workflow of the process started, see
+     *            {@link ZenBpmStartListeners#jobTypeOf(String)}
      * @throws IllegalStateException Naming the file, and every element with its process and why
      *             it cannot run
      */
     public static void check(
         final String workflowModuleId,
         final ZenBpmBpmnModel model,
-        final boolean claimed
+        final boolean claimed,
+        final String startReportType
     ) {
-        final var findings = new Findings(model.bpmnProcessId());
+        final var findings = new Findings(model.bpmnProcessId(), startReportType);
         findings.read(model
                 .document()
                 .getDocumentElement(), processOf(model), claimed);
@@ -170,16 +217,27 @@ public final class ZenBpmUnsupportedConstructs {
 
         private final List<String> startWithoutAnAggregate = new ArrayList<>();
 
+        private final List<String> listenersNobodyServes = new ArrayList<>();
+
+        private final String startReportType;
+
         // every element of the process, by its id, to tell what a flow leaves and where it leads
         private final Map<String, Element> elements = new HashMap<>();
 
         // the sequence flows leaving each element, by the element's id
         private final Map<String, List<Element>> flowsLeaving = new HashMap<>();
 
+        // how many flow nodes of the process, boundary events included, have each id
+        private final Map<String, Integer> flowNodeIds = new HashMap<>();
+
         private Element process;
 
-        private Findings(final String processId) {
+        private Findings(
+            final String processId,
+            final String startReportType
+        ) {
             this.processId = processId;
+            this.startReportType = startReportType;
         }
 
         private void read(
@@ -189,6 +247,7 @@ public final class ZenBpmUnsupportedConstructs {
         ) {
             this.process = process;
             collect(process);
+            countFlowNodeIds(process);
             for (final var message : bpmnChildren(definitions, "message")) {
                 if (writtenAsAnExpression(message.getAttribute("name"))) {
                     runDifferently.add(line(message,
@@ -200,10 +259,23 @@ public final class ZenBpmUnsupportedConstructs {
                         processId, process.getAttribute("isClosed")));
             }
             walk(process, claimed);
+            checkListenerPositions(definitions.getOwnerDocument());
+        }
+
+        private void countFlowNodeIds(final Element container) {
+            for (final var element : bpmnChildren(container)) {
+                if (FLOW_NODES.contains(element.getLocalName())) {
+                    flowNodeIds.merge(element.getAttribute("id"), 1, Integer::sum);
+                }
+                if ("subProcess".equals(element.getLocalName())) {
+                    countFlowNodeIds(element);
+                }
+            }
         }
 
         private boolean isEmpty() {
-            return refusedByTheEngine.isEmpty() && runDifferently.isEmpty() && startWithoutAnAggregate.isEmpty();
+            return refusedByTheEngine.isEmpty() && runDifferently.isEmpty() && startWithoutAnAggregate
+                    .isEmpty() && listenersNobodyServes.isEmpty();
         }
 
         private String describe() {
@@ -214,6 +286,12 @@ public final class ZenBpmUnsupportedConstructs {
             section(description, """
                     These would start a workflow for which nobody built a workflow aggregate, because \
                     the engine starts it on its own:""", startWithoutAnAggregate);
+            section(description, """
+                    VanillaBP serves no execution listener of the model, unlike allow-listeners of the \
+                    Camunda 8 adapter, so a workflow would wait at these for good. It serves only its own \
+                    listener on the start events, through which it hears that the workflow started. Take \
+                    these out of the model; marking them implemented-externally does not let them pass:""",
+                    listenersNobodyServes);
             description.append("""
                     Model them with what ZenBPM runs, or take them out of the file.""");
             return description.toString();
@@ -264,6 +342,7 @@ public final class ZenBpmUnsupportedConstructs {
                 checkChild(element, kind, child, container);
             }
             checkExtensions(element, kind);
+            checkListeners(element, kind, container, claimed);
             switch (kind) {
                 case "intermediateThrowEvent" -> checkThrowEvent(element);
                 case "sequenceFlow" -> checkCondition(element);
@@ -389,7 +468,8 @@ public final class ZenBpmUnsupportedConstructs {
                 if ("completionCondition".equals(characteristicKind) && !characteristic
                         .getTextContent()
                         .isBlank()) {
-                    runDifferently.add(line(element, "completionCondition, which the engine never reads"));
+                    refusedByTheEngine.add(line(element,
+                            "completionCondition, which the engine refuses: every iteration of a multi-instance element runs to its end"));
                 } else if ("loopCardinality".equals(characteristicKind)) {
                     runDifferently.add(line(element, "loopCardinality, which the engine never reads"));
                 }
@@ -425,6 +505,286 @@ public final class ZenBpmUnsupportedConstructs {
                     }
                 }
             }
+        }
+
+        // the listeners of a flow node the engine reads, in the order its CheckListeners asks:
+        // first the element, then each listener. A listener the engine runs gets a job, and nothing
+        // of the application serves a listener of the model, so a claimed process passes only the
+        // listener this adapter writes on its start events. Where a listener sits is checked over
+        // the whole file, see checkListenerPositions
+        private void checkListeners(
+            final Element element,
+            final String kind,
+            final Element container,
+            final boolean claimed
+        ) {
+            final var listeners = ZenBpmModelReader.executionListenersOf(element);
+            if (listeners.isEmpty() || !FLOW_NODES.contains(kind)) {
+                return;
+            }
+            final var id = element.getAttribute("id");
+            if (id.isEmpty()) {
+                refuse(line(element, "execution listener on an element without an id, which the engine refuses"));
+                return;
+            }
+            if (flowNodeIds.getOrDefault(id, 0) > 1) {
+                refuse(line(element, """
+                        execution listener on an element whose id another flow node of the process has too, which \
+                        the engine refuses"""));
+                return;
+            }
+            final var eventTypes = listenerEventTypesOf(element, kind, container);
+            if (eventTypes.isEmpty()) {
+                refuse(line(element, NOT_RUN_THERE));
+                return;
+            }
+            final var seen = new HashSet<String>();
+            final var misplaced = listeners
+                    .stream()
+                    .map(listener -> misplacementOf(listener, kind, eventTypes, seen))
+                    .flatMap(Optional::stream)
+                    .toList();
+            if (!misplaced.isEmpty()) {
+                misplaced.forEach(refusal -> refuse(line(element, refusal)));
+                return;
+            }
+            if (bpmnChildren(element, "outgoing").isEmpty()) {
+                refuse(line(element, """
+                        execution listener on a %s without an outgoing sequence flow, which the engine refuses: \
+                        it follows the element's <outgoing> references""".formatted(kind)));
+                return;
+            }
+            for (final var listener : listeners) {
+                final var refusal = unreadableLiteralOf(listener);
+                if (refusal.isPresent()) {
+                    refuse(line(element, refusal.get()));
+                    continue;
+                }
+                final var type = typeOf(listener);
+                final var theAdaptersOwn = "startEvent".equals(kind) && startReportType.equals(type);
+                if (claimed && !theAdaptersOwn) {
+                    listenersNobodyServes.add(line(element, "execution listener of eventType=\"%s\" and type '%s'"
+                            .formatted(listener.getAttribute("eventType"), type)));
+                }
+            }
+        }
+
+        // a listener of an event type the element does not run, and the second of two with the
+        // same event type and type, whose jobs the engine could not tell apart
+        private static Optional<String> misplacementOf(
+            final Element listener,
+            final String kind,
+            final List<String> eventTypes,
+            final Set<String> seen
+        ) {
+            final var eventType = listener.getAttribute("eventType");
+            if (!eventTypes.contains(eventType)) {
+                return Optional.of(
+                        "execution listener of eventType=\"%s\", where the engine runs only eventType=\"%s\" on this %s"
+                                .formatted(eventType, String.join("\" or \"", eventTypes), kind));
+            }
+            if (!seen.add(eventType + ' ' + typeOf(listener))) {
+                return Optional.of("two execution listeners of eventType=\"%s\" and type '%s', which the engine refuses"
+                        .formatted(eventType, typeOf(listener)));
+            }
+            return Optional.empty();
+        }
+
+        // a type, retries or retryBackoff the engine cannot read as a literal when it deploys the
+        // file, so that creating the listener's job never fails on one
+        private static Optional<String> unreadableLiteralOf(final Element listener) {
+            final var type = typeOf(listener);
+            if (type.isEmpty() || writtenAsAnExpression(type)) {
+                return Optional.of("execution listener without a literal type, which the engine refuses");
+            }
+            final var retries = listener
+                    .getAttribute("retries")
+                    .trim();
+            final var retryBackoff = listener
+                    .getAttribute("retryBackoff")
+                    .trim();
+            if (writtenAsAnExpression(retries) || writtenAsAnExpression(retryBackoff)) {
+                return Optional.of(
+                        "execution listener whose retries or retryBackoff is an expression, which the engine refuses");
+            }
+            if (!retries.isEmpty() && !isARetriesLiteral(retries)) {
+                return Optional.of(
+                        "execution listener with retries=\"%s\", which the engine refuses: it takes an integer from 0 to %d"
+                                .formatted(retries, Integer.MAX_VALUE));
+            }
+            if (!retryBackoff.isEmpty() && !isARetryBackoffLiteral(retryBackoff)) {
+                return Optional.of("""
+                        execution listener with retryBackoff="%s", which the engine refuses: it takes ISO 8601 \
+                        durations such as PT10S, separated by commas, without years or months"""
+                        .formatted(retryBackoff));
+            }
+            return Optional.empty();
+        }
+
+        // the engine drops the whitespace around a listener's type
+        private static String typeOf(final Element listener) {
+            return listener
+                    .getAttribute("type")
+                    .trim();
+        }
+
+        private static boolean isARetriesLiteral(final String retries) {
+            if (!RETRIES
+                    .matcher(retries)
+                    .matches()) {
+                return false;
+            }
+            try {
+                final var value = Long.parseLong(retries);
+                return value >= 0 && value <= Integer.MAX_VALUE;
+            } catch (final NumberFormatException e) {
+                return false;
+            }
+        }
+
+        // every entry a duration, none of them only 'P' or ending in 'T', none with years or months
+        private static boolean isARetryBackoffLiteral(final String retryBackoff) {
+            for (final var entry : retryBackoff.split(",", -1)) {
+                final var duration = entry.trim();
+                final var matcher = BACKOFF.matcher(duration);
+                if (!matcher.matches() || "P".equals(duration) || duration.endsWith("T")) {
+                    return false;
+                }
+                if (isAnythingButZero(matcher.group(1)) || isAnythingButZero(matcher.group(2))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static boolean isAnythingButZero(final String number) {
+            return number != null && !number
+                    .replace(',', '.')
+                    .matches("0*(?:\\.0*)?");
+        }
+
+        // where the engine reads a listener, it scans the whole file for, as its
+        // ValidateListenerPositions does: a task listener anywhere, and an execution listener which
+        // is not on a flow node, not in the executionListeners of its own extensionElements, or on
+        // an element outside the flow of the process. One on the process element itself is left
+        // to the engine, which deploys it and never runs it
+        private void checkListenerPositions(final Document document) {
+            for (final var listener : elementsNamed(document, "taskListener")) {
+                refuse(line(ownerOf(listener), "task listener, which the engine refuses on every element"));
+            }
+            for (final var listener : elementsNamed(document, "executionListener")) {
+                final var owner = ownerOf(listener);
+                if ("process".equals(owner.getLocalName())) {
+                    continue;
+                }
+                if (!FLOW_NODES.contains(owner.getLocalName())) {
+                    refuse(line(owner, NOT_RUN_THERE));
+                } else if (!sitsInItsPlace(listener, owner)) {
+                    refuse(line(owner, "execution listener outside executionListeners, which the engine refuses"));
+                } else if (!sitsInTheProcessFlow(owner)) {
+                    refuse(line(owner,
+                            "execution listener on an element outside the flow of the process, which the engine refuses"));
+                }
+            }
+        }
+
+        private static List<Element> elementsNamed(
+            final Document document,
+            final String localName
+        ) {
+            final var nodes = document.getElementsByTagNameNS("*", localName);
+            final var elements = new ArrayList<Element>();
+            for (var i = 0; i < nodes.getLength(); ++i) {
+                elements.add((Element) nodes.item(i));
+            }
+            return elements;
+        }
+
+        // the element a listener belongs to, as the engine's ownerOfListener finds it: the first
+        // flow node above it, or else the element of the first extensionElements on the way; a
+        // listener outside both belongs to the element which holds it, past the listener containers
+        private static Element ownerOf(final Element listener) {
+            for (var node = listener.getParentNode(); node instanceof Element element; node = node.getParentNode()) {
+                if (FLOW_NODES.contains(element.getLocalName())) {
+                    return element;
+                }
+                if ("extensionElements".equals(element.getLocalName())) {
+                    return (Element) element.getParentNode();
+                }
+            }
+            var holder = (Element) listener.getParentNode();
+            while (Set
+                    .of("executionListeners", "taskListeners")
+                    .contains(holder.getLocalName())) {
+                holder = (Element) holder.getParentNode();
+            }
+            return holder;
+        }
+
+        // a listener is never the root of the file, so it and its container have parents
+        private static boolean sitsInItsPlace(
+            final Element listener,
+            final Element owner
+        ) {
+            final var listeners = listener.getParentNode();
+            final var extensionElements = listeners.getParentNode();
+            return "executionListeners".equals(listeners.getLocalName()) && "extensionElements".equals(
+                    extensionElements.getLocalName()) && extensionElements.getParentNode() == owner;
+        }
+
+        // directly in a process of the definitions, or in sub-processes nested directly in one
+        private static boolean sitsInTheProcessFlow(final Element owner) {
+            var node = owner.getParentNode();
+            while ("subProcess".equals(node.getLocalName())) {
+                node = node.getParentNode();
+            }
+            return "process".equals(node.getLocalName()) && node.getParentNode() == owner
+                    .getOwnerDocument()
+                    .getDocumentElement();
+        }
+
+        // the engine names an element once for each reason, whatever number of listeners gave it
+        private void refuse(final String line) {
+            if (!refusedByTheEngine.contains(line)) {
+                refusedByTheEngine.add(line);
+            }
+        }
+
+        // the event types of the listeners the engine runs on the element, as its
+        // ListenerEventTypesRunOn answers them; none where it runs no listener
+        private List<String> listenerEventTypesOf(
+            final Element element,
+            final String kind,
+            final Element container
+        ) {
+            if ("startEvent".equals(kind)) {
+                return container == process ? List.of("end") : List.of();
+            }
+            if (!bpmnChildren(element, "multiInstanceLoopCharacteristics").isEmpty()) {
+                return List.of();
+            }
+            final var workIsOneJob = switch (kind) {
+                case "serviceTask", "sendTask", "userTask" -> true;
+                case "businessRuleTask" -> !callsADecision(element) && ZenBpmModelReader
+                        .extensions(element, "taskDefinition")
+                        .stream()
+                        .anyMatch(definition -> !definition
+                                .getAttribute("type")
+                                .isEmpty());
+                case "intermediateThrowEvent" -> !bpmnChildren(element, "messageEventDefinition").isEmpty();
+                default -> false;
+            };
+            return workIsOneJob ? List.of("start", "end") : List.of();
+        }
+
+        // the engine evaluates the decision itself where the task names one, whatever else it says
+        private static boolean callsADecision(final Element businessRuleTask) {
+            return ZenBpmModelReader
+                    .extensions(businessRuleTask, "calledDecision")
+                    .stream()
+                    .anyMatch(calledDecision -> !calledDecision
+                            .getAttribute("decisionId")
+                            .isEmpty());
         }
 
         // a binding the engine does not resolve, and a decision id it cannot split into the id of

@@ -272,7 +272,7 @@ public class ZenBpmProcessVersions extends CachingProcessVersionCatalog {
     /**
      * What a workflow running on a version older than the one this start deployed does not get,
      * read from the models: the end markers the deployed model has and the older ones lack, the
-     * start markers alike, and the names the deployed model maps into a multi-instance body which
+     * start listeners alike, and the names the deployed model maps into a multi-instance body which
      * an older one does not map in. Only the older versions on which workflows run are compared,
      * because the platform tells this to the workflows that run, and a version whose count the
      * engine did not give is compared as well, because nobody can say that none runs on it. Their

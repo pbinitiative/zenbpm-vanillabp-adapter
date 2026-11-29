@@ -509,6 +509,19 @@ class ZenBpmUserTaskPollerTest {
     }
 
     @Test
+    @DisplayName("The job of an execution listener on a user task, which carries the user task's element type and may share its type, is not handed over")
+    void theJobOfAListenerOnAUserTaskIsNotHandedOver() {
+        jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
+        listsActive(userTask(51, ROOT).replace("\"elementType\"", "\"listenerEventType\": \"start\", \"elementType\""),
+                userTask(52, ROOT));
+        startsPolling(Duration.ofHours(1));
+
+        looks();
+
+        assertEquals(List.of("52-created"), deliveryIds());
+    }
+
+    @Test
     @DisplayName("A user task of a process this application does not claim, of the engine's default type which every application shares, is never told, and its instance is read once")
     void aUserTaskOfAProcessNobodyHereClaimsIsLeftAlone() {
         jobs.holds(300, "billing__Invoice", "default", null, "invoice-1", "\"id\": \"invoice-1\"");

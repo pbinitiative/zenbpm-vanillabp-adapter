@@ -136,7 +136,7 @@ class ZenBpmDeploymentServiceIT {
     @Test
     @DisplayName("A version-1 model which carries every key the adapter would write reaches the engine byte for byte under none")
     void aVersion1ModelDeploysByteForByte() {
-        // a process which starts a workflow of its own gets start markers, which the file does not
+        // a process which starts a workflow of its own gets start listeners, which the file does not
         // carry, so the process is a called one here
         final var deploymentService = deploymentService(NameClashAvoidance.NONE, TestWiring.claiming("Version1"),
                 TestStarts
@@ -388,7 +388,8 @@ class ZenBpmDeploymentServiceIT {
         deploy("starting-it", "Refund", """
                 <bpmn:message id="Message_Reused" name="reused" />
                 <bpmn:process id="Refund" isExecutable="true">
-                  <bpmn:startEvent id="Start" />
+                  <bpmn:startEvent id="Start"><bpmn:outgoing>Flow</bpmn:outgoing></bpmn:startEvent>
+                  <bpmn:sequenceFlow id="Flow" sourceRef="Start" targetRef="Await" />
                   <bpmn:receiveTask id="Await" messageRef="Message_Reused" />
                 </bpmn:process>""");
         deploy("starting-it", "Refund", """
@@ -396,8 +397,10 @@ class ZenBpmDeploymentServiceIT {
                 <bpmn:message id="Message_Remain" name="remain" />
                 <bpmn:process id="Refund" isExecutable="true">
                   <bpmn:startEvent id="Start">
+                    <bpmn:outgoing>Flow</bpmn:outgoing>
                     <bpmn:messageEventDefinition messageRef="Message_Reused" />
                   </bpmn:startEvent>
+                  <bpmn:sequenceFlow id="Flow" sourceRef="Start" targetRef="Await" />
                   <bpmn:receiveTask id="Await" messageRef="Message_Remain" />
                 </bpmn:process>""");
 
@@ -426,7 +429,8 @@ class ZenBpmDeploymentServiceIT {
         deploy("rolling-it", "Return", """
                 <bpmn:message id="Message_Old" name="oldMessage" />
                 <bpmn:process id="Return" isExecutable="true">
-                  <bpmn:startEvent id="Start" />
+                  <bpmn:startEvent id="Start"><bpmn:outgoing>Flow</bpmn:outgoing></bpmn:startEvent>
+                  <bpmn:sequenceFlow id="Flow" sourceRef="Start" targetRef="Await" />
                   <bpmn:receiveTask id="Await" messageRef="Message_Old" />
                 </bpmn:process>""");
         // another node of a newer version of the application deploys the next version
@@ -510,7 +514,8 @@ class ZenBpmDeploymentServiceIT {
         deploy("messages-it", "Payment", """
                 <bpmn:message id="Message_Awaited" name="%s" />
                 <bpmn:process id="Payment" isExecutable="true">
-                  <bpmn:startEvent id="Start" />
+                  <bpmn:startEvent id="Start"><bpmn:outgoing>Flow</bpmn:outgoing></bpmn:startEvent>
+                  <bpmn:sequenceFlow id="Flow" sourceRef="Start" targetRef="Await" />
                   <bpmn:receiveTask id="Await" messageRef="Message_Awaited" />
                 </bpmn:process>""".formatted(messageName));
     }

@@ -13,6 +13,7 @@ import java.util.Set;
 
 import org.pbinitiative.zenbpmadapter.model.ZenBpmBpmnModel;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmMarkerTasks;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmStartReports;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmTaskParameters;
 
 /**
@@ -20,8 +21,8 @@ import org.pbinitiative.zenbpmadapter.model.ZenBpmTaskParameters;
  * models the engine holds. The adapter brings VanillaBP's behaviour to a workflow by writing it into
  * the model it deploys, and a workflow stays on the version it was started on, so whatever the
  * deployed model carries and an older one lacks never reaches the workflows of that older one: the
- * end markers, through which the end of a workflow is reported, the start markers, through which
- * its start is, and the input mappings which carry the values the methods read into a
+ * end markers, through which the end of a workflow is reported, the start listeners, through
+ * which its start is, and the input mappings which carry the values the methods read into a
  * multi-instance body, see decisions 26 and 56 in the repository's DECISIONS.md. Only what the
  * deployed model has is named, so a version which lacks what the deployed one lacks as well is not
  * blamed for it.
@@ -36,12 +37,13 @@ final class ZenBpmOlderVersions {
      * version while the model itself is let go.
      *
      * @param endMarkers Whether the model reports the end of a workflow
-     * @param startMarkers Whether the model reports the start of a workflow
+     * @param startReports Whether the model reports the start of a workflow through start
+     *            listeners
      * @param mappedIntoMultiInstanceBodies The names each multi-instance element maps into its body
      */
     record Carried(
         boolean endMarkers,
-        boolean startMarkers,
+        boolean startReports,
         Map<String, Set<String>> mappedIntoMultiInstanceBodies
     ) {
 
@@ -52,8 +54,8 @@ final class ZenBpmOlderVersions {
          * @return What it carries
          */
         static Carried by(final ZenBpmBpmnModel model) {
-            return new Carried(hasMarkers(model, ZenBpmMarkerTasks.ENDED), hasMarkers(model,
-                    ZenBpmMarkerTasks.STARTED), ZenBpmTaskParameters.mappedIntoMultiInstanceBodies(model));
+            return new Carried(hasMarkers(model, ZenBpmMarkerTasks.ENDED), ZenBpmStartReports
+                    .reportsAStart(model), ZenBpmTaskParameters.mappedIntoMultiInstanceBodies(model));
         }
 
     }
@@ -75,9 +77,9 @@ final class ZenBpmOlderVersions {
                 .anyMatch(carried -> !carried.endMarkers())) {
             missed.add("the end of such a workflow is not reported to a @WorkflowEnded method");
         }
-        if (deployed.startMarkers() && older
+        if (deployed.startReports() && older
                 .stream()
-                .anyMatch(carried -> !carried.startMarkers())) {
+                .anyMatch(carried -> !carried.startReports())) {
             missed.add("""
                     their start was not reported, so a workflow the engine started by a timer or a message has no \
                     workflow aggregate, and no start row holds the instance key of any of them""");

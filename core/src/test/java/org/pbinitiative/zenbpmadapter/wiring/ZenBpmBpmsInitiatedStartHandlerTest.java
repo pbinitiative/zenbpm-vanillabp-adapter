@@ -29,7 +29,7 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.service.BpmsStartTrigger;
 
 /**
- * What the handler of a start marker makes of its job: the context it hands to the platform's core,
+ * What the handler of a start listener makes of its job: the context it hands to the platform's core,
  * the three answers of the core (a workflow without a name, whose aggregate the application built
  * and whose id is written into the instance before the job is completed; a workflow which carries
  * the name of an aggregate which exists, the application's own start and a second delivery, whose
@@ -60,7 +60,7 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
         jobs.holds(ROOT, "default", null, null, "\"orderRef\": \"o-1\"");
         jobs.takesTheCommands(ROOT);
 
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{\"orderRef\": \"o-1\"}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{\"orderRef\": \"o-1\"}"));
 
         final var start = jobs.starts
                 .starts()
@@ -87,7 +87,7 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
         jobs.holds(ROOT, "default", null, null, "");
         jobs.takesTheCommands(ROOT);
 
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{}"));
 
         assertAll(
                 () -> assertEquals(List.of("PATCH /v1/process-instances/100/variables", "POST /v1/jobs/42/complete"),
@@ -103,6 +103,9 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
                         .bodiesOf("PATCH", "/v1/process-instances/100/variables")
                         .getFirst()
                         .contains("\"status\":\"new\"")),
+                // the engine writes what an end listener's job is completed with into the
+                // instance, so the completion carries nothing: the name is written before
+                () -> assertEquals(List.of("{}"), jobs.bodiesOf("POST", "/v1/jobs/42/complete")),
                 () -> assertEquals(1, jobs.counted(ZenBpmMetrics.JOBS_COMPLETED)),
                 () -> assertEquals(0, jobs.counted(ZenBpmMetrics.JOBS_FAILED)));
     }
@@ -114,7 +117,7 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
         jobs.takesTheCommands(ROOT);
         jobs.starts.answers(context -> TestStartInvoker.found("order-2"));
 
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{\"id\": \"order-2\"}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{\"id\": \"order-2\"}"));
 
         assertAll(
                 () -> assertEquals(List.of("POST /v1/jobs/42/complete"), jobs.commands()),
@@ -134,7 +137,7 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
                 .getVariables()
                 .containsKey("id") ? TestStartInvoker.found("order-1") : TestStartInvoker.built("order-1"));
 
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{\"orderRef\": \"o-1\"}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{\"orderRef\": \"o-1\"}"));
 
         assertAll(
                 () -> assertEquals(List.of("POST /v1/jobs/42/complete"), jobs.commands()),
@@ -152,7 +155,7 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
         jobs.takesTheCommands(ROOT);
         jobs.starts.answers(context -> TestStartInvoker.found("order-3"));
 
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{\"id\": \"order-9\"}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{\"id\": \"order-9\"}"));
 
         assertEquals(List.of("PATCH /v1/process-instances/100/variables", "POST /v1/jobs/42/complete"), jobs
                 .commands());
@@ -165,7 +168,7 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
         jobs.takesTheCommands(ROOT);
         jobs.starts.answers(context -> new BpmsInitiatedStartResult("order-4", null, Map.of(), false));
 
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{}"));
 
         assertEquals(List.of("POST /v1/jobs/42/complete"), jobs.commands());
     }
@@ -176,7 +179,7 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
         jobs.holds(ROOT, "callActivity", 7L, "", "");
         jobs.takesTheCommands(ROOT);
 
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{}"));
 
         assertNull(jobs.starts
                 .starts()
@@ -191,7 +194,7 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
         jobs.holds(ROOT, "default", null, null, "");
         jobs.takesTheCommands(ROOT);
 
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Gone", "{}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Gone", "{}"));
 
         final var context = jobs.starts
                 .starts()
@@ -212,7 +215,7 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
             throw new IllegalStateException("no workflow aggregate carries that id");
         });
 
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{}"));
 
         final var failure = jobs
                 .bodiesOf("POST", "/v1/jobs/42/fail")
@@ -240,7 +243,7 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
         jobs.starts.answers(context -> {
             throw new IllegalStateException();
         });
-        final var marker = JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{}");
+        final var marker = JobRunning.startListenerJob(ROOT, "Placed", "{}");
 
         jobs.runs(new ReceivedJob(marker
                 .job()
@@ -271,7 +274,7 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
             throw new IllegalStateException("the transaction was cut off");
         });
 
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{}"));
 
         assertEquals(List.of(), jobs.commands());
     }
@@ -282,7 +285,7 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
         jobs.holds(ROOT, "default", null, null, "");
         jobs.engine.answers("PATCH", "/v1/process-instances/100/variables", 409, "{\"code\": \"CONFLICT\"}");
 
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{}"));
 
         assertAll(
                 () -> assertEquals(List.of("PATCH /v1/process-instances/100/variables"), jobs.commands()),
@@ -299,11 +302,11 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
         jobs.engine.answers("POST", "/v1/jobs/42/complete", 404, "{\"code\": \"NOT_FOUND\"}");
         jobs.engine.answers("POST", "/v1/jobs/42/fail", 404, "{\"code\": \"NOT_FOUND\"}");
 
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{}"));
         jobs.starts.answers(context -> {
             throw new IllegalStateException("refused");
         });
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{}"));
 
         assertAll(
                 () -> assertTrue(output
@@ -321,15 +324,15 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
     void aRefusedCommandLeavesTheJobToItsLock(final CapturedOutput output) {
         jobs.holds(ROOT, "default", null, null, "");
         jobs.engine.answers("PATCH", "/v1/process-instances/100/variables", 400, "{\"code\": \"BAD_REQUEST\"}");
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{}"));
         jobs.engine.answers("PATCH", "/v1/process-instances/100/variables", 204, null);
         jobs.engine.answers("POST", "/v1/jobs/42/complete", 400, "{\"code\": \"BAD_REQUEST\"}");
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{}"));
         jobs.engine.answers("POST", "/v1/jobs/42/fail", 400, "{\"code\": \"BAD_REQUEST\"}");
         jobs.starts.answers(context -> {
             throw new IllegalStateException("refused");
         });
-        jobs.runs(JobRunning.startMarkerJob(ROOT, "vanillabp__started__Placed", "{}"));
+        jobs.runs(JobRunning.startListenerJob(ROOT, "Placed", "{}"));
 
         assertEquals(3, output
                 .getAllOfThisTest()

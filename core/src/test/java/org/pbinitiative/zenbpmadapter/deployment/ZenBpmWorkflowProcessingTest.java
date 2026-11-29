@@ -133,7 +133,7 @@ class ZenBpmWorkflowProcessingTest {
                         "TYPE_SUBSCRIBE shop__Orders__charge",
                         "TYPE_SUBSCRIBE shop__Orders__ship",
                         "TYPE_SUBSCRIBE shop__Orders__pack",
-                        // the start markers of the process, which starts a workflow of its own
+                        // the start listeners of the process, which starts a workflow of its own
                         "TYPE_SUBSCRIBE vanillabp__started__shop__Orders",
                         // the end markers of older versions, although nobody listens to the end now
                         "TYPE_SUBSCRIBE vanillabp__ended__shop__Orders"),

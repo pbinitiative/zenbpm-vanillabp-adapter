@@ -36,6 +36,7 @@ import org.pbinitiative.zenbpmadapter.client.ZenBpmClientRegistry;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmBpmnModel;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmMarkerTasks;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmModelReader;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmStartListeners;
 import org.pbinitiative.zenbpmadapter.wiring.ZenBpmRetryBackoffResolver;
 import org.w3c.dom.Element;
 
@@ -288,7 +289,9 @@ class ZenBpmDeploymentWiringTest {
         wire(deploymentService, "order.bpmn", """
                 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="order">
                   <bpmn:process id="Order" isExecutable="true">
-                    <bpmn:startEvent id="Start" />
+                    <bpmn:startEvent id="Start"><bpmn:outgoing>Leaving</bpmn:outgoing></bpmn:startEvent>
+                    <bpmn:endEvent id="Done" />
+                    <bpmn:sequenceFlow id="Leaving" sourceRef="Start" targetRef="Done" />
                   </bpmn:process>
                 </bpmn:definitions>
                 """, "Order");
@@ -645,8 +648,8 @@ class ZenBpmDeploymentWiringTest {
     }
 
     @Test
-    @DisplayName("A claimed process which starts a workflow of its own, and whose end the application listens to, gets a start marker behind every start event of its own and an end marker in front of every end event of its own, each kind under one job type, subscribed with the job-timeout resolved for the marker")
-    void aProcessWhoseStartAndEndAreHeardGetsItsMarkers() {
+    @DisplayName("A claimed process which starts a workflow of its own, and whose end the application listens to, gets a start listener on every start event of its own and an end marker in front of every end event of its own, each kind under one job type, subscribed with the job-timeout resolved for it")
+    void aProcessWhoseStartAndEndAreHeardGetsItsListenersAndMarkers() {
         final var starts = TestStarts
                 .everyProcessStartingAWorkflow()
                 .listeningToTheEndOf("Orders");
@@ -664,14 +667,16 @@ class ZenBpmDeploymentWiringTest {
         final var context = wire(deploymentService, "wiring.bpmn", fixture("wiring.bpmn"), "Orders");
 
         assertAll(
-                () -> assertEquals(List.of("vanillabp__started__Start", "vanillabp__started__Start__flow",
-                        "vanillabp__started__Placed", "vanillabp__started__Placed__flow",
-                        "vanillabp__started__EveryNight", "vanillabp__started__EveryNight__flow",
-                        "vanillabp__ended__Done", "vanillabp__ended__Done__flow"), idsWritten(context)),
+                () -> assertEquals(List.of("vanillabp__ended__Done", "vanillabp__ended__Done__flow"), idsWritten(
+                        context)),
+                () -> assertEquals(List.of("Start end vanillabp__started__shop__Orders",
+                        "Placed end vanillabp__started__shop__Orders",
+                        "EveryNight end vanillabp__started__shop__Orders"),
+                        startListenersWritten(context)),
                 () -> assertEquals(Optional.of("vanillabp__started__shop__Orders"), context
                         .wiredProcesses()
                         .get("Orders")
-                        .startMarkerJobType()),
+                        .startReportJobType()),
                 () -> assertEquals("vanillabp__ended__shop__Orders", context
                         .wiredProcesses()
                         .get("Orders")
@@ -685,7 +690,7 @@ class ZenBpmDeploymentWiringTest {
     }
 
     @Test
-    @DisplayName("A called process, whose end the platform does not report although the application listens to the end of its workflows, and a process nobody claims, get no marker; the called process subscribes no start marker, and its end markers' type only for the markers a version of it may carry from before")
+    @DisplayName("A called process, whose end the platform does not report although the application listens to the end of its workflows, and a process nobody claims, get no marker and no listener; the called process subscribes no start report, and its end markers' type only for the markers a version of it may carry from before")
     void aCalledProcessAndOneNobodyClaimsGetNoMarker() {
         final var starts = TestStarts
                 .everyProcessStartingAWorkflow()
@@ -707,10 +712,11 @@ class ZenBpmDeploymentWiringTest {
 
         assertAll(
                 () -> assertEquals(List.of(), idsWritten(called)),
+                () -> assertEquals(List.of(), startListenersWritten(called)),
                 () -> assertEquals(Optional.empty(), called
                         .wiredProcesses()
                         .get("Orders")
-                        .startMarkerJobType()),
+                        .startReportJobType()),
                 () -> assertEquals("vanillabp__ended__Orders", called
                         .wiredProcesses()
                         .get("Orders")
@@ -723,7 +729,47 @@ class ZenBpmDeploymentWiringTest {
                         .stream()
                         .filter(jobType -> jobType.startsWith(ZenBpmMarkerTasks.RESERVED_PREFIX))
                         .toList()),
-                () -> assertEquals(List.of(), idsWritten(nobodys)));
+                () -> assertEquals(List.of(), idsWritten(nobodys)),
+                () -> assertEquals(List.of(), startListenersWritten(nobodys)));
+    }
+
+    @Test
+    @DisplayName("A called process whose model carries the adapter's own start listener already is refused at wiring, because only a process which starts a workflow of its own subscribes that type")
+    void aStartListenerNobodySubscribesIsRefused() {
+        final var deploymentService = deploymentService(TestCollaborators.of(ADAPTER_ID, TestScoping.of(
+                NameClashAvoidance.NONE),
+                TestWiring
+                        .claiming("Orders")
+                        .wiring(),
+                TestStarts
+                        .everyProcessStartingAWorkflow()
+                        .called("Orders")));
+
+        final var failure = assertThrows(IllegalStateException.class, () -> wire(deploymentService, "called.bpmn",
+                """
+                        <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                            xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="called">
+                          <bpmn:process id="Orders" isExecutable="true">
+                            <bpmn:startEvent id="Begin">
+                              <bpmn:extensionElements>
+                                <zenbpm:executionListeners>
+                                  <zenbpm:executionListener eventType="end" type="vanillabp__started__Orders" />
+                                </zenbpm:executionListeners>
+                              </bpmn:extensionElements>
+                              <bpmn:outgoing>Leaving</bpmn:outgoing>
+                            </bpmn:startEvent>
+                            <bpmn:endEvent id="Done" />
+                            <bpmn:sequenceFlow id="Leaving" sourceRef="Begin" targetRef="Done" />
+                          </bpmn:process>
+                        </bpmn:definitions>
+                        """, "Orders"));
+
+        assertEquals("""
+                BPMN file 'called.bpmn' of workflow module 'shop': the start events [Begin] of process 'Orders' carry \
+                the execution listener of type 'vanillabp__started__Orders', through which VanillaBP hears that a \
+                workflow started. The process starts no workflow of its own here, as one another process calls, so \
+                nothing serves that listener and its job would wait for good. Take the listener out of the model.""",
+                failure.getMessage());
     }
 
     @Test
@@ -744,7 +790,7 @@ class ZenBpmDeploymentWiringTest {
     }
 
     private static Duration jobTimeoutOf(final String taskDefinition) {
-        if (ZenBpmMarkerTasks.START_MARKER_TASK.equals(taskDefinition)) {
+        if (ZenBpmStartListeners.START_REPORT_TASK.equals(taskDefinition)) {
             return Duration.ofSeconds(30);
         }
         if (ZenBpmMarkerTasks.END_MARKER_TASK.equals(taskDefinition)) {
@@ -776,6 +822,27 @@ class ZenBpmDeploymentWiringTest {
         final var context = deploymentService.prepareBpmn(workflowModuleId, null, filename, bpmnProcessId, model);
         deploymentService.wireBpmn(workflowModuleId, filename, bpmnProcessId, model, context);
         return context;
+    }
+
+    // every execution listener of the model, as the start event it stands on, its event type and its
+    // job type
+    private static List<String> startListenersWritten(final ZenBpmProcessingContext context) {
+        final var written = new ArrayList<String>();
+        final var listeners = context
+                .bpmnFiles()
+                .get("wiring.bpmn")
+                .document()
+                .getElementsByTagNameNS("*", "executionListener");
+        for (var index = 0; index < listeners.getLength(); ++index) {
+            final var listener = (Element) listeners.item(index);
+            final var startEvent = (Element) listener
+                    .getParentNode()
+                    .getParentNode()
+                    .getParentNode();
+            written.add("%s %s %s".formatted(startEvent.getAttribute("id"), listener.getAttribute("eventType"),
+                    listener.getAttribute("type")));
+        }
+        return written;
     }
 
     private static List<String> idsWritten(final ZenBpmProcessingContext context) {

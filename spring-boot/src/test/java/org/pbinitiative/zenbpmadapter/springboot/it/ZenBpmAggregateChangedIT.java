@@ -191,8 +191,8 @@ class ZenBpmAggregateChangedIT {
         final var instance = start(shipmentId, Shipment.CALLED);
         final var rating = awaitTheChildrenWaitingAt(instance, "WaitToRate", 1).getFirst();
         final var ratingId = eventually(() -> Optional.ofNullable(variableOf(rating, "ratingId")),
-                "the called workflow's start marker to name its own aggregate");
-        // the start marker wrote the rating's id into its instance
+                "the called workflow's start report to name its own aggregate");
+        // the start report wrote the rating's id into its instance
         final var ratingPatchesBefore = patchesOf(rating);
 
         approveAnd(shipmentId, shipment -> processService.aggregateChanged(shipment));

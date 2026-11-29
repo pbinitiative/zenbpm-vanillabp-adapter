@@ -30,6 +30,7 @@ import org.pbinitiative.zenbpmadapter.client.ZenBpmRestClient;
 import org.pbinitiative.zenbpmadapter.client.api.JobFailure;
 import org.pbinitiative.zenbpmadapter.client.api.JobRef;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmMarkerTasks;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmStartListeners;
 import org.pbinitiative.zenbpmadapter.observability.ZenBpmMetrics;
 import org.pbinitiative.zenbpmadapter.processservice.ZenBpmSharedValues;
 
@@ -95,10 +96,10 @@ import lombok.extern.slf4j.Slf4j;
  * has is the model's, else the engine's default, see decision 38 in the repository's
  * DECISIONS.md.</li>
  * </ul>
- * <b>The start and the end of a workflow.</b> The job of a start marker is handed to the
+ * <b>The start and the end of a workflow.</b> The job of a start listener is handed to the
  * {@link ZenBpmBpmsInitiatedStartHandler} of the module, and the job of an end marker to its
- * {@link ZenBpmWorkflowEndedHandler}, inside the same drain, see decision 26 in the repository's
- * DECISIONS.md.
+ * {@link ZenBpmWorkflowEndedHandler}, inside the same drain, see decisions 26 and 70 in the
+ * repository's DECISIONS.md.
  * <p>
  * <b>The tasks the engine took away.</b> The engine tells nobody about a job it ended, as an
  * interrupting boundary event or a cancelled instance does. So once the outcome of a delivery
@@ -167,8 +168,8 @@ public final class ZenBpmJobHandler {
     private final ZenBpmDrain drain;
 
     /**
-     * What serves the jobs of the start markers, <code>null</code> where the platform hands no
-     * invoker of starts, which writes no start marker either.
+     * What serves the jobs of the start listeners, <code>null</code> where the platform hands no
+     * invoker of starts, which writes no start listener either.
      */
     private final ZenBpmBpmsInitiatedStartHandler starts;
 
@@ -283,7 +284,7 @@ public final class ZenBpmJobHandler {
                 .ofNullable(processes.get(scopedProcessId))
                 .filter(process -> process
                         .jobTypes()
-                        .contains(jobType) || isStartMarker(process, jobType) || isEndMarker(process, jobType));
+                        .contains(jobType) || isStartReport(process, jobType) || isEndMarker(process, jobType));
     }
 
     /**
@@ -365,9 +366,9 @@ public final class ZenBpmJobHandler {
     ) {
         final var job = received.job();
         final var plainProcessId = process.bpmnProcessId();
-        final var startMarker = isStartMarker(process, job.getType());
+        final var startReport = isStartReport(process, job.getType());
         final var endMarker = isEndMarker(process, job.getType());
-        final var taskDefinition = taskDefinitionOf(process, job.getType(), startMarker, endMarker);
+        final var taskDefinition = taskDefinitionOf(process, job.getType(), startReport, endMarker);
         final var delivery = new Delivery(job.getKey(), taskDefinition, plainProcessId, new ZenBpmCommandRetry(
                 adapterId, job.getKey(), taskDefinition, renewal::lockEnd, this::isStopping));
         // entered before the module's state is read, and the stop sets the state before it looks
@@ -381,8 +382,14 @@ public final class ZenBpmJobHandler {
                         workflowModuleId);
                 return;
             }
-            if (startMarker) {
+            if (startReport) {
                 starts.handle(received, facts, process, delivery.retry(), drain::isStopping);
+                return;
+            }
+            if (!job
+                    .getListenerEventType()
+                    .isEmpty()) {
+                failAsAListener(received, facts, delivery);
                 return;
             }
             if (endMarker) {
@@ -725,6 +732,28 @@ public final class ZenBpmJobHandler {
         failWithoutRetries(received, message, delivery);
     }
 
+    // a claimed process carries no listener of the model, so such a job comes from a definition
+    // deployed past this adapter whose listener shares its type with a task this module serves:
+    // a task method would take it for the task, and VanillaBP serves no listener
+    private void failAsAListener(
+        final ReceivedJob received,
+        final InstanceFacts facts,
+        final Delivery delivery
+    ) {
+        final var job = received.job();
+        final var message = """
+                Job %d of type '%s' is the job of the execution listener of eventType="%s" on element '%s' of \
+                process '%s', not of a task. Workflow module '%s' serves a task of that job type, but VanillaBP \
+                serves no listener of a model. Give the listener a type of its own and deploy the process again, \
+                then resolve this incident, or cancel the instance."""
+                .formatted(job.getKey(), job.getType(), job.getListenerEventType(), job.getElementId(), facts
+                        .scopedProcessId(), workflowModuleId);
+        log.warn(
+                "ZenBPM[{}]: job {} (task '{}' of workflow module '{}') is failed without retries, so an incident shows it: {}",
+                adapterId, job.getKey(), delivery.taskDefinition(), workflowModuleId, message);
+        failWithoutRetries(received, message, delivery);
+    }
+
     private void failAsAWorkflowNobodyOwnsHere(
         final ReceivedJob received,
         final DeliveryOfAnUnknownWorkflowException refusal,
@@ -828,11 +857,11 @@ public final class ZenBpmJobHandler {
     private String taskDefinitionOf(
         final WiredProcess process,
         final String jobType,
-        final boolean startMarker,
+        final boolean startReport,
         final boolean endMarker
     ) {
-        if (startMarker) {
-            return ZenBpmMarkerTasks.START_MARKER_TASK;
+        if (startReport) {
+            return ZenBpmStartListeners.START_REPORT_TASK;
         }
         if (endMarker) {
             return ZenBpmMarkerTasks.END_MARKER_TASK;
@@ -849,12 +878,12 @@ public final class ZenBpmJobHandler {
                 .equals(jobType);
     }
 
-    private static boolean isStartMarker(
+    private static boolean isStartReport(
         final WiredProcess process,
         final String jobType
     ) {
         return process
-                .startMarkerJobType()
+                .startReportJobType()
                 .filter(jobType::equals)
                 .isPresent();
     }

@@ -37,8 +37,7 @@ final class ZenBpmWire {
     record SystemStatus(
         @JsonProperty(required = true) Git git,
         @JsonProperty(required = true) Build build,
-        @JsonProperty(required = true) Map<String, Object> nodes,
-        Map<String, Object> partitions
+        @JsonProperty(required = true) Map<String, Object> nodes
     ) {
     }
 
@@ -134,7 +133,8 @@ final class ZenBpmWire {
         @JsonProperty(required = true) String state,
         @JsonProperty(required = true) String createdAt,
         @JsonProperty(required = true) Map<String, Object> inputVariables,
-        String assignee
+        String assignee,
+        String listenerEventType
     ) {
     }
 

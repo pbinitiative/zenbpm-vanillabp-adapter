@@ -38,70 +38,7 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 @ExtendWith(SuppressOutputExtension.class)
 class ZenBpmMarkerTasksTest {
 
-    private static final String JOB_TYPE = "vanillabp__started__shop__Orders";
-
     private static final String END_JOB_TYPE = "vanillabp__ended__shop__Orders";
-
-    @Test
-    @DisplayName("A marker follows every start event of the process itself, plain, message and timer alike, and takes over the flow which left it")
-    void aMarkerFollowsEveryStartEventOfTheProcessItself() {
-        final var model = read();
-
-        ZenBpmMarkerTasks.insertStartMarkers(model, JOB_TYPE);
-
-        final var elements = ZenBpmInputMappings.elementsById(model.document());
-        assertAll(List
-                .of("Plain", "ByMessage", "ByTimer")
-                .stream()
-                .map(startEvent -> (Executable) () -> {
-                    final var markerId = "vanillabp__started__%s".formatted(startEvent);
-                    final var flowId = "%s__flow".formatted(markerId);
-                    final var marker = elements.get(markerId);
-                    final var leaving = elements.get("Flow_%s".formatted(startEvent));
-                    final var newFlow = elements.get(flowId);
-                    assertAll(
-                            () -> assertEquals("serviceTask", marker.getLocalName()),
-                            () -> assertEquals("Orders", ((Element) marker.getParentNode()).getAttribute("id")),
-                            () -> assertEquals("VanillaBP: workflow started", marker.getAttribute("name")),
-                            () -> assertEquals(Optional.of(JOB_TYPE), ZenBpmModelReader
-                                    .extension(marker, "taskDefinition")
-                                    .map(definition -> definition.getAttribute("type"))),
-                            () -> assertEquals(List.of(flowId), references(elements.get(startEvent), "outgoing")),
-                            () -> assertEquals(List.of(flowId), references(marker, "incoming")),
-                            () -> assertEquals(List.of("Flow_%s".formatted(startEvent)), references(marker,
-                                    "outgoing")),
-                            () -> assertEquals(startEvent, newFlow.getAttribute("sourceRef")),
-                            () -> assertEquals(markerId, newFlow.getAttribute("targetRef")),
-                            () -> assertEquals(markerId, leaving.getAttribute("sourceRef")),
-                            () -> assertEquals("Weigh", leaving.getAttribute("targetRef")));
-                }));
-    }
-
-    @Test
-    @DisplayName("A message and a timer start event keep their definition behind the new outgoing flow")
-    void anEventKeepsItsDefinition() {
-        final var model = read();
-
-        ZenBpmMarkerTasks.insertStartMarkers(model, JOB_TYPE);
-
-        final var elements = ZenBpmInputMappings.elementsById(model.document());
-        assertAll(
-                () -> assertEquals(List.of("outgoing", "messageEventDefinition"), children(elements.get(
-                        "ByMessage"))),
-                () -> assertEquals(List.of("outgoing", "timerEventDefinition"), children(elements.get("ByTimer"))));
-    }
-
-    @Test
-    @DisplayName("The start events of an embedded and of an event sub-process get no marker, and no end event gets one either")
-    void nothingButTheStartsOfTheProcessItselfGetsAMarker() {
-        final var model = read();
-
-        ZenBpmMarkerTasks.insertStartMarkers(model, JOB_TYPE);
-
-        assertEquals(List.of("vanillabp__started__Plain", "vanillabp__started__Plain__flow",
-                "vanillabp__started__ByMessage", "vanillabp__started__ByMessage__flow", "vanillabp__started__ByTimer",
-                "vanillabp__started__ByTimer__flow"), idsWritten(model));
-    }
 
     @Test
     @DisplayName("An end marker stands in front of every end event of the process itself, plain and terminate alike, and takes over the flow which led to it; each end event is told by how much of the workflow it ends")
@@ -323,72 +260,15 @@ class ZenBpmMarkerTasksTest {
     }
 
     @Test
-    @DisplayName("Every marker is drawn 80 points right of its start event, the new flow from the event to the marker, and the edge which left the event leaves the marker")
-    void everyMarkerIsDrawn() {
-        final var model = read();
-
-        ZenBpmMarkerTasks.insertStartMarkers(model, JOB_TYPE);
-
-        assertAll(
-                () -> assertEquals(List.of("240", "78", "60", "40"), boundsOf(model, "vanillabp__started__Plain")),
-                () -> assertEquals(List.of("240", "164", "60", "40"), boundsOf(model,
-                        "vanillabp__started__ByMessage")),
-                () -> assertEquals(List.of("196,98", "240,98"), waypointsOf(model, "vanillabp__started__Plain__flow")),
-                () -> assertEquals(List.of("300,98", "226,98", "226,120", "256,120"), waypointsOf(model,
-                        "Flow_Plain")));
-    }
-
-    @Test
-    @DisplayName("A model which carries its markers already is left as it is")
-    void aSecondInsertionWritesNothing() {
-        final var model = read();
-        ZenBpmMarkerTasks.insertStartMarkers(model, JOB_TYPE);
-        final var once = model
-                .document()
-                .cloneNode(true);
-
-        ZenBpmMarkerTasks.insertStartMarkers(model, JOB_TYPE);
-
-        assertTrue(once.isEqualNode(model.document()));
-    }
-
-    @Test
-    @DisplayName("A model without a diagram gets its marker and nothing drawn, and a flow which names its start event only by sourceRef is taken over too")
-    void aModelWithoutADiagramGetsItsMarkerUndrawn() {
-        final var model = inline("""
-                <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d">
-                  <bpmn:process id="Orders" isExecutable="true">
-                    <bpmn:startEvent id="Start" />
-                    <bpmn:endEvent id="End" />
-                    <bpmn:sequenceFlow id="Flow" sourceRef="Start" targetRef="End" />
-                  </bpmn:process>
-                </bpmn:definitions>
-                """);
-
-        ZenBpmMarkerTasks.insertStartMarkers(model, JOB_TYPE);
-
-        final var elements = ZenBpmInputMappings.elementsById(model.document());
-        assertAll(
-                () -> assertEquals("vanillabp__started__Start", elements
-                        .get("Flow")
-                        .getAttribute("sourceRef")),
-                () -> assertEquals(List.of(), references(elements.get("vanillabp__started__Start"), "outgoing")),
-                () -> assertEquals(0, model
-                        .document()
-                        .getElementsByTagNameNS("http://www.omg.org/spec/BPMN/20100524/DI", "BPMNShape")
-                        .getLength()));
-    }
-
-    @Test
-    @DisplayName("A start event whose shape has no bounds gets an undrawn marker, and bounds without a coordinate count it as 0")
-    void aShapeWithoutBoundsDrawsNothing() {
+    @DisplayName("An end event whose shape has no bounds gets an undrawn end marker, bounds without a coordinate count it as 0, and waypoints get a prefix of their own where the file binds 'di' to another namespace")
+    void anEndEventWithoutCoordinatesIsDrawnFromZero() {
         final var model = inline(
                 """
                         <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:di="urn:something-else"
                             xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="d">
                           <bpmn:process id="Orders" isExecutable="true">
-                            <bpmn:startEvent id="Unbounded" />
-                            <bpmn:startEvent id="Unplaced" />
+                            <bpmn:endEvent id="Unbounded" />
+                            <bpmn:endEvent id="Unplaced" />
                           </bpmn:process>
                           <bpmndi:BPMNDiagram id="Diagram">
                             <bpmndi:BPMNPlane id="Plane" bpmnElement="Orders">
@@ -401,15 +281,11 @@ class ZenBpmMarkerTasksTest {
                         </bpmn:definitions>
                         """);
 
-        ZenBpmMarkerTasks.insertStartMarkers(model, JOB_TYPE);
+        ZenBpmMarkerTasks.insertEndMarkers(model, END_JOB_TYPE);
 
         assertAll(
-                () -> assertEquals(List.of(), boundsOf(model, "vanillabp__started__Unbounded")),
-                () -> assertEquals(List.of("80", "-2", "60", "40"), boundsOf(model, "vanillabp__started__Unplaced")),
-                // the file binds no prefix to the namespace of the waypoints, and 'di' to another
-                // namespace, so the waypoints get a prefix of their own
-                () -> assertEquals(List.of("36,18", "80,18"), waypointsOf(model,
-                        "vanillabp__started__Unplaced__flow")),
+                () -> assertEquals(List.of(), boundsOf(model, "vanillabp__ended__Unbounded")),
+                () -> assertEquals(List.of("-104", "-2", "60", "40"), boundsOf(model, "vanillabp__ended__Unplaced")),
                 () -> assertEquals("http://www.omg.org/spec/DD/20100524/DI", model
                         .document()
                         .getDocumentElement()
@@ -417,8 +293,8 @@ class ZenBpmMarkerTasksTest {
     }
 
     @Test
-    @DisplayName("A model which writes BPMN without a prefix gets its marker and the new flow without one")
-    void aModelWithoutAPrefixGetsItsMarkerWithoutOne() {
+    @DisplayName("A model which writes BPMN without a prefix gets its end marker and the new flow without one")
+    void aModelWithoutAPrefixGetsItsEndMarkerWithoutOne() {
         final var model = inline("""
                 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d">
                   <process id="Orders" isExecutable="true">
@@ -433,34 +309,30 @@ class ZenBpmMarkerTasksTest {
                 </definitions>
                 """);
 
-        ZenBpmMarkerTasks.insertStartMarkers(model, JOB_TYPE);
+        ZenBpmMarkerTasks.insertEndMarkers(model, END_JOB_TYPE);
 
         final var elements = ZenBpmInputMappings.elementsById(model.document());
         assertAll(
                 () -> assertEquals("serviceTask", elements
-                        .get("vanillabp__started__Start")
+                        .get("vanillabp__ended__End")
                         .getTagName()),
                 () -> assertEquals("sequenceFlow", elements
-                        .get("vanillabp__started__Start__flow")
+                        .get("vanillabp__ended__End__flow")
                         .getTagName()),
-                () -> assertEquals(List.of("Flow"), references(elements.get("vanillabp__started__Start"),
-                        "outgoing")));
+                () -> assertEquals(List.of("Flow"), references(elements.get("vanillabp__ended__End"), "incoming")));
     }
 
     @Test
-    @DisplayName("The job types of the markers carry the process as the engine knows it, and the start and the end event are read back from a marker's id")
-    void theJobTypeAndTheStartEventOfAMarker() {
+    @DisplayName("The job types of the end markers and the start listeners carry the process as the engine knows it, and the end event is read back from an end marker's id")
+    void theJobTypesAndTheEndEventOfAMarker() {
         assertAll(
                 () -> assertEquals("vanillabp__ended__shop__Orders", ZenBpmMarkerTasks.endMarkerJobType(
                         "shop__Orders")),
                 () -> assertEquals(Optional.of("Shipped"), ZenBpmMarkerTasks.endEventOf("vanillabp__ended__Shipped")),
                 () -> assertEquals(Optional.empty(), ZenBpmMarkerTasks.endEventOf("vanillabp__ended__")),
                 () -> assertEquals(Optional.empty(), ZenBpmMarkerTasks.endEventOf("vanillabp__started__Plain")),
-                () -> assertEquals("vanillabp__started__shop__Orders", ZenBpmMarkerTasks.startMarkerJobType(
-                        "shop__Orders")),
-                () -> assertEquals(Optional.of("Plain"), ZenBpmMarkerTasks.startEventOf("vanillabp__started__Plain")),
-                () -> assertEquals(Optional.empty(), ZenBpmMarkerTasks.startEventOf("vanillabp__started__")),
-                () -> assertEquals(Optional.empty(), ZenBpmMarkerTasks.startEventOf("Weigh")));
+                () -> assertEquals("vanillabp__started__shop__Orders", ZenBpmStartListeners.jobTypeOf(
+                        "shop__Orders")));
     }
 
     @Test
@@ -468,12 +340,12 @@ class ZenBpmMarkerTasksTest {
     void aRewrittenModelIsWrittenOut() {
         final var model = read();
 
-        ZenBpmMarkerTasks.insertStartMarkers(model, JOB_TYPE);
+        ZenBpmMarkerTasks.insertEndMarkers(model, END_JOB_TYPE);
 
         final var written = new String(ZenBpmModelWriter.bytesOf(model), StandardCharsets.UTF_8);
         assertAll(
                 () -> assertFalse(ZenBpmModelReader.isAsWritten(model)),
-                () -> assertTrue(written.contains("id=\"vanillabp__started__Plain\""), written));
+                () -> assertTrue(written.contains("id=\"vanillabp__ended__Shipped\""), written));
     }
 
     private static List<String> references(

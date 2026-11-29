@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.pbinitiative.zenbpmadapter.ZenBpmDeployedProcesses.DeployedProcess;
 import org.pbinitiative.zenbpmadapter.client.FakeEngine;
+import org.pbinitiative.zenbpmadapter.client.ReceivedJob;
 import org.pbinitiative.zenbpmadapter.observability.ZenBpmMetrics;
 
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -348,6 +349,41 @@ class ZenBpmJobHandlerTest {
                 () -> assertFalse(log.contains(DeliveryOfAnUnknownWorkflowException.class.getName()), log),
                 () -> assertEquals(1, jobs.counted(ZenBpmMetrics.JOBS_FAILED)),
                 () -> assertEquals(0, jobs.counted(ZenBpmMetrics.JOBS_COMPLETED)));
+    }
+
+    @Test
+    @DisplayName("The job of an execution listener which shares its type with a served task is failed at once without retries, naming the listener and the fix, and no method runs")
+    void theJobOfAListenerIsNeverHandedToATaskMethod(final CapturedOutput output) {
+        jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
+        jobs.takesTheCommands(ROOT);
+        final var job = JobRunning.job(ROOT);
+
+        jobs.runs(new ReceivedJob(job
+                .job()
+                .toBuilder()
+                .setElementType("SERVICE_TASK")
+                .setListenerEventType("start")
+                .build(), job.receivedAt()));
+
+        final var failure = json(jobs
+                .bodiesOf("POST", "/v1/jobs/42/fail")
+                .getFirst());
+        assertAll(
+                () -> assertEquals(List.of(), jobs.invoker.invocations()),
+                () -> assertEquals(List.of("POST /v1/jobs/42/fail"), jobs.commands()),
+                () -> assertEquals(0, failure.get("retries")),
+                () -> assertEquals(
+                        """
+                                Job 42 of type '%s' is the job of the execution listener of eventType="start" on element 'Ship' \
+                                of process 'shop__Order', not of a task. Workflow module 'shop' serves a task of that job type, \
+                                but VanillaBP serves no listener of a model. Give the listener a type of its own and deploy the \
+                                process again, then resolve this incident, or cancel the instance."""
+                                .formatted(JobRunning.JOB_TYPE),
+                        failure.get("message")),
+                () -> assertTrue(output
+                        .getAllOfThisTest()
+                        .contains("job 42 (task 'ship' of workflow module 'shop') is failed without retries"),
+                        output::getAllOfThisTest));
     }
 
     @Test

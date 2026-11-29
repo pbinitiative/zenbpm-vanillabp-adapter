@@ -63,14 +63,19 @@ the architecture and the implementation plan the adapter was built from are in
 The adapter is tested against exactly one ZenBPM engine build, and supports that one: tested, not
 newer. Today it is a build of the engine's `main`: it was pinned while no engine release carried the
 job lock the adapter's task delivery is built on (decision 15 in [`DECISIONS.md`](./DECISIONS.md)).
-The engine's release `v1.9.0` of 2026-10-17 contains the pinned commit. Moving the pin to an engine
+No engine release contains the pinned commit yet. Moving the pin to an engine
 release is the maintainers' step before the adapter's first release, because a release refuses an
 engine pin which is no engine release, see [Releasing](#releasing).
 
+In a cluster, every engine node runs the pinned build before an application deploys. An engine built
+before the execution listeners were merged (commit `1508d552`) ignores the start listener the
+adapter writes into every model (decision 70), so a partition led by such a node would lose every
+start without a word; the adapter does not check it.
+
 | Pinned |                                                 Value                                                 |
 |--------|-------------------------------------------------------------------------------------------------------|
-| commit | `bdd795a399b6484d062d52ac90c0d0725cb0ad91` (2026-10-13)                                               |
-| image  | `ghcr.io/pbinitiative/zenbpm@sha256:d7808e30821a7349e0f42476d8aaa21ff92fc752c0ccc432771764d307b87ed0` |
+| commit | `fe0858f7298b75854655577b0061e2ac4d06188b` (2026-11-25)                                               |
+| image  | `ghcr.io/pbinitiative/zenbpm@sha256:ac0796152a4ac803b74768084e20f0b93391ec8d3f1361726dad2fe2f354c0bb` |
 
 The build reads both from `zenbpm.commit` and `zenbpm.image` in the root `pom.xml`. The integration
 tests start that image, and `EngineUnderTestIT` fails when the running container is not that image
@@ -231,6 +236,23 @@ workflow a second token are reported, a method which wants the item of an iterat
 names none ends the start, and a process called on the same aggregate from inside a multi-instance
 body gets the aggregate id carried into that body.
 
+Execution listeners are checked as the engine checks them, so a file the engine would refuse ends
+the start with a message naming every element (`ZenBpmListenerModelsIT`). The engine runs `start` and
+`end` listeners on a service, send or user task, on a business rule task with a task definition and
+on an intermediate event which throws a message, none of them multi-instance, and `end` listeners on
+a start event of the process itself. It refuses a task listener anywhere and an execution listener
+anywhere else (`ZenBpmUnsupportedConstructsTest#everyConstructIsRefused`). A process nobody claims
+keeps every listener the engine runs, because whoever starts it serves them
+(`ZenBpmUnsupportedConstructsTest#listenersTheEngineRunsPass`). In a claimed process, every listener
+of the model which the engine runs ends the start. Nothing of the application serves it, so the
+workflow would wait at its job for good, and marking it `implemented-externally` does not let it
+pass (decision 70; `ZenBpmModelledListenerBootTest`, on Quarkus `ZenBpmModelledListenerTest`). A
+listener on the process element passes, because the engine never runs it. The job of a listener is
+never taken for a task: the user-task poller passes over it, a completion or a cancellation of its
+key is refused (`ZenBpmTaskOutcomesTest#theJobOfAListenerIsNoTask`), and the job stream fails one
+which shares its type with a task, so an incident names it
+(`ZenBpmJobHandlerTest#theJobOfAListenerIsNeverHandedToATaskMethod`).
+
 Then the files are deployed, one request per file and the DMN files first, once the engine answers
 ready; a file the pipeline left as it was written reaches the engine as its bytes, and a file the
 engine refuses ends the start with the engine's reason. The files sent before it stay deployed,
@@ -262,7 +284,8 @@ again counts only the workflows created from the millisecond the start was plann
 engine knows no idempotent start (GAPS 17), and a workflow may stay invisible to the search for
 `workflow-visibility-timeout`. The probes which ask for a task and for a user task read the job by
 its key and the process of its instance, and answer for the scope they are asked about only
-(decision 11); a task id of a partition the engine does not have is unknown to it (decision 32),
+(decision 11); a task id of a partition the engine does not have is unknown to it, because the
+engine answers it `404` (decision 69, `ZenBpmProbesIT#aTaskIdTheEngineCannotPlaceIsUnknown`),
 and so is the job of a user task to the probe of a task, and the job of any other element to the
 probe of a user task (decision 51). The open tasks of a process are counted from the engine's
 statistics of every version it holds.
@@ -275,22 +298,39 @@ or an iteration (GAPS 22), so the adapter walks up to the root, reading each ins
 once and keeping what does not change while it runs in the instance cache of the adapter id
 (GAPS 15).
 
-### The start marker
+### The start report
 
-A claimed process which starts a workflow of its own gets a start marker behind every start event of
-its own: a service task whose job tells the platform that a workflow started (decisions 26 and 44 in
-[`DECISIONS.md`](./DECISIONS.md)). A workflow a timer started, or one somebody started past
-VanillaBP without a business key, gets the aggregate the application's `@WorkflowStartedByBpms`
-method builds and names. Its id is written into the instance before the workflow goes on, and the
+A claimed process which starts a workflow of its own gets an `end` execution listener on every start
+event of its own. The engine creates its job when a token reaches the start event, and the token
+leaves the start event only once the job is completed, so the job tells the platform that a workflow
+started before anything of the workflow runs (decision 70 in [`DECISIONS.md`](./DECISIONS.md)). No
+element, flow or shape is added to the model: the diagram the engine holds is the one the modeller
+drew (`ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`, on Quarkus
+`ZenBpmWorkflowLifecycleTest#theDeployedModelCarriesAStartListenerOnEachStartEvent`). A start event
+which names its flows only through their `sourceRef` gets an `outgoing` reference for each, because
+the engine follows those references and refuses a listener on an element without one
+(`ZenBpmStartListenersTest#aStartEventGetsTheOutgoingReferencesItLacks`). A start event which no flow
+leaves ends the start (`ZenBpmStartListenersTest#aStartEventNoFlowLeavesIsRefused`), and so does the
+adapter's listener in the model of a process which starts no workflow of its own, a called one for
+example, because nothing subscribes its type there
+(`ZenBpmDeploymentWiringTest#aStartListenerNobodySubscribesIsRefused`). The report's job is completed
+without variables: the engine writes what an `end` listener's job is completed with into the
+instance, and the name of the workflow is written before
+(`ZenBpmBpmsInitiatedStartHandlerTest#theAggregateTheApplicationBuiltNamesTheWorkflow`). While the start is reported, the
+start event reads active in the history and in zenbpm-ui, and an incident of the report stands on
+the start event (`ZenBpmTaskProcessingIT#aWorkflowStartedUnderTheNameOfAStrangerEndsInAnIncidentAtItsStartEvent`).
+A workflow a timer
+started, or one somebody started past VanillaBP without a business key, gets the aggregate the
+application's `@WorkflowStartedByBpms` method builds and names. Its id is written into the instance before the workflow goes on, and the
 workflow is found later through the instance key of its start
 (`ZenBpmLifecycleIT#aWorkflowStartedPastVanillaBpGetsAnAggregate`, on Quarkus
-`ZenBpmWorkflowLifecycleTest#theEngineStartsAWorkflowOnItsOwn`). A second delivery of the marker reads
+`ZenBpmWorkflowLifecycleTest#theEngineStartsAWorkflowOnItsOwn`). A second delivery of the start report reads
 that id from the instance, because the engine hands a job out with the variables it was created
 with, and builds nothing; it builds a second aggregate only where a node which has not seen the
 update yet answers that read (decision 46). A workflow the application started itself passes its
-marker at the cost of one job and one transaction, without an update of its variables. A start the
-platform refuses, one under a business key no aggregate carries for example, fails the marker's job
-like a handler which threw. A call activity which starts a process of the same workflow module on an
+start report at the cost of one job and one transaction, without an update of its variables. A start
+the platform refuses, one under a business key no aggregate carries for example, fails the start
+report's job like a handler which threw. A call activity which starts a process of the same workflow module on an
 aggregate of its own starts it without the caller's business key and id, so the called process's own
 method builds its aggregate (decision 45). A call activity is left as the modeller wrote it where
 they wrote a `zenbpm:in` of their own or a mapping of the called process's id variable, and where
@@ -525,12 +565,12 @@ the engine before it refuses, naming `correlateMessage` where a model waits for 
 publishes the message under its scoped name without a correlation key, with the values the aggregate
 shares and its id, and reports nothing. Where the modeller maps the outputs of a message start
 event, the deployment adds an output of the id variable, because the engine hands the instance the
-mapped variables only (decision 48). Under `start-row`, the default, the start marker behind the
+mapped variables only (decision 48). Under `start-row`, the default, the start report of the
 message start event reports the instance's key, which the platform writes into the start row of the
 aggregate, and every later operation on the running workflow finds it through that key. The start
 row does not cover an application without a delivery log, the moments between the publication and
-the commit of the marker's report, in which only the node which published knows the workflow, or a
-start sent again after its answer was lost before the marker wrote the row, which publishes once more
+the commit of the start report, in which only the node which published knows the workflow, or a
+start sent again after its answer was lost before the start report wrote the row, which publishes once more
 and may start a second workflow. Nor does it cover a workflow which ended: the key finds a running
 instance only, so where the platform asks which adapter holds a workflow a message started and which
 ended, it is answered as unknown to the engine, in every mode, which the platform's contract for
@@ -591,7 +631,7 @@ At startup the versions the engine holds of a process which are older than the o
 deployed are checked: the platform names such a version with the number of workflows which still
 run on it, a task of it which no method serves any more, and what those workflows miss, which the
 adapter reads from the models of the older versions workflows still run on, because it writes
-VanillaBP's behaviour into the model it deploys: the end markers, the start markers and the names
+VanillaBP's behaviour into the model it deploys: the end markers, the start reports and the names
 mapped into a multi-instance body. A version faded out with
 `vanillabp.adapters.<id>.outfaded-versions` is not checked for its tasks; the workflows still running
 on it are named instead. The numbers are counted by the engine, so no page of instances is read, and
@@ -601,7 +641,8 @@ adapter id, so a start reads each model once (decision 56).
 ### Viewing workflows
 
 The viewer/history API is read from the engine (decision 57). A process definition's id is its key
-at the engine, and its BPMN is the model as the engine holds it, with the markers the adapter wrote.
+at the engine, and its BPMN is the model as the engine holds it, with the end markers and the start
+listeners the adapter wrote.
 The workflow of an aggregate is found by its business key: one which runs, else the one created
 last; under `message-start-lookup: scan` a running workflow a message started is found by its id
 variable, as the probes find it. A read which finds nothing is repeated within
@@ -643,7 +684,7 @@ answers alone, so a failure wrapped by a caller is read like a plain one.
 `ZenBpmErrorsTest` holds every row, plain and wrapped, and fails when the table names a row it does
 not test, tests a row the table does not name, names a row twice or orders the rows differently.
 `ZenBpmErrorsIT` makes the pinned engine answer each status of the job, message, lock and start
-rows, `400`, `413` and `502`, and checks how each is read.
+rows, `400` and `413`, and checks how each is read.
 
 Only a permanent failure is not repeatable: `ZenBpmErrors.isRepeatable` is false for the first three
 rows and true for every other. The three narrower answers, a gone job, nobody waits and a lost lock,
@@ -652,11 +693,10 @@ to repeat.
 
 Where the status says less than it seems:
 
-- The engine answers `502` also for a key of a partition it does not have, such as a key another
-  engine handed out. The status alone cannot tell this apart from a node which could not be
-  reached, so such a key reads as unavailable. Where it matters, the probe for a task, the key's
-  partition (bits 12 to 21) is compared with the partitions `GET /system/status` reports
-  (decision 32 in [`DECISIONS.md`](./DECISIONS.md)).
+- A `404` names no partition. The engine answers it also for a key of a partition it does not
+  have, such as a key another engine handed out, as it answers any key it does not know: such a
+  job is a gone job (`ZenBpmErrorsIT#aJobOfAPartitionTheEngineDoesNotHaveIsGone`, decision 69 in
+  [`DECISIONS.md`](./DECISIONS.md)).
 - A `ZenBpmUnavailableException` may name a `2xx` status: the engine did what was asked, and only
   the body of its answer was lost or could not be read. It is repeatable all the same, because a
   permanent failure would block an operation the engine carried out. Not every repetition is
@@ -923,14 +963,15 @@ for users, one entry per row. The two-phase start and the at-least-once delivery
 among them: that is what a remote BPMS looks like in VanillaBP. The ones a user meets first:
 
 - GAPS 1: a workflow the engine starts itself, by a timer or a message, carries no business key, so
-  it is found only through the instance key its start marker recorded, while the start row lives
+  it is found only through the instance key its start report recorded, while the start row lives
   ([The probes](#the-probes), [Starting a workflow by a message](#starting-a-workflow-by-a-message));
 - GAPS 2: a change of a partition's leader hands every waiting job out again
   ([Task processing](#task-processing));
 - GAPS 5: a message nothing waits for is dropped by the engine and published again by the outbox
   ([Messages](#messages));
-- GAPS 8 and 9: no listeners, so the start and the end are reported by markers, and a cancelled
-  workflow tells nobody ([The end of a workflow](#the-end-of-a-workflow));
+- GAPS 8 and 9: no listener on the end of a process, so the end is reported by markers, and a
+  cancelled workflow tells nobody ([The end of a workflow](#the-end-of-a-workflow)); the start is
+  reported by a listener ([The start report](#the-start-report));
 - GAPS 10: user tasks are polled ([User tasks](#user-tasks));
 - GAPS 11: no tenant, so `by-adapter` is refused and every application writes `use-prefix` or
   `none` ([Deployment](#deployment));

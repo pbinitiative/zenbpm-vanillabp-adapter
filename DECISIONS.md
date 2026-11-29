@@ -516,6 +516,10 @@ nothing about the end of a workflow.
 decision 52: an error end event gets none, and an end event reports the end of the workflow only
 where nothing else of it runs.*
 
+*"Marker service tasks after every start event" is superseded in part by decision 70: the start of a
+workflow is reported by an `end` execution listener on the start event. The end markers, the cost
+per start and the rest of this entry stand.*
+
 ### 27. A failed handler is failed at the engine, with retries and backoff
 
 Since the engine counts retries and waits a backoff (engine commit `bc3384b3`, contained in the
@@ -681,6 +685,9 @@ fresh every time and never kept. Decision 30 is not changed: what a failed call 
 from its status, and this entry only answers what the task probes make of a `502` once they asked
 the engine one more question. The workflow probe needs none of this, because a key there may only
 make an `ACTIVE` answer shorter, and every `502` falls through to the search (decision 25).
+
+*Superseded by decision 69: the engine answers such a key with `404`, so the task probes no longer
+read the partitions.*
 
 ### 33. A job whose instance names no workflow aggregate is failed without retries
 
@@ -1057,6 +1064,9 @@ event leaves the marker. Nothing else of the diagram is moved, so a marker may c
 modeller put closer than that; the plan's architecture had the shape copied from its neighbour,
 which would cover the neighbour whole. A model without a shape for the start event gets none for
 its marker.
+
+*Superseded by decision 70: no start marker is written. The start reports are still written while
+wiring, under the job type which names the process.*
 
 ### 45. A process called on an aggregate of its own is started without the caller's name
 
@@ -2127,6 +2137,93 @@ then showing up with nobody waiting for it, at least once a week.
 
 The jobs still do not depend on one another: each waits for `what-changed` alone, and a red job
 hides the answer of no other.
+
+### 69. A key of a partition the engine does not have is a key it does not know
+
+The engine answers a key naming a partition its cluster does not have, such as partition 0 or a
+partition of a larger cluster, as it answers any key it does not know: `404`, or an empty page where
+the endpoint lists what belongs to the key. The completion, the failure and the lock extension of
+such a job are `404` too. This holds once the cluster has formed its partitions; while it forms them
+it cannot tell such a key from one of a partition about to form, and answers `502` (the engine's
+`docs/reference/jobs.md`, "Keys of a partition the cluster does not have"). The deployment of each
+adapter id waits for the engine's readiness before its first request (`ZenBpmEngineWait`), and
+readiness answers `503` until the partitions are formed.
+
+So the adapter reads such a key as unknown without a check of its own. The task probes answer
+`UNKNOWN_TO_BPMS` on the `404` at once, and the walk over the adapters of a workflow's list costs
+what it cost (`ZenBpmProbesIT#aTaskIdTheEngineCannotPlaceIsUnknown`). A completion or cancellation
+of a task, and a history context the viewer follows, ask again until `workflow-visibility-timeout`
+passed, as for every key the engine does not know, because a lagging node answers `404` for a job it
+does not know yet. Both then say the engine does not know the key. A job of such a key is a gone
+job to `ZenBpmErrors.isGoneJob`, as every `404` on a job is
+(`ZenBpmErrorsIT#aJobOfAPartitionTheEngineDoesNotHaveIsGone`), and the REST client answers an
+instance or job of such a key as empty (`ZenBpmRestClientContractIT#aKeyOfAnUnknownPartitionIsEmpty`).
+
+Decision 30 stays: a `502` is unavailable and repeated. The engine still answers it for a partition
+without a leader, and for any key while the cluster forms its partitions. Nothing reads the
+partitions of `GET /system/status` any more, so the client no longer decodes them.
+
+This supersedes decision 32, which read the partitions after every `502` for a job, because the
+engine at the earlier pin answered `502` for a key of a partition it does not have.
+
+### 70. The start of a workflow is reported by an execution listener on its start event
+
+The engine runs an `end` execution listener on a start event directly under the process, in the
+XML shape of Camunda 8: it creates a job when a token reaches the start event, and the token leaves
+the start event only once the job is completed. That is what the start marker of decision 26 was
+for, without an element in the model. So a claimed process which starts a workflow of its own gets
+`<zenbpm:executionListener eventType="end" type="vanillabp__started__<scoped process id>"/>` in the
+`executionListeners` of each start event of the process itself, written while wiring as decision 44
+wrote the markers, and nothing else: no element, no flow and no shape
+(`ZenBpmStartListenersTest`, `ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`). The
+engine follows the `outgoing` references of an element and refuses a listener on one without any.
+So a start event which names its flows only through their `sourceRef` gets an `outgoing` reference
+for each, and one which no flow leaves is refused with a message of the adapter's own
+(`ZenBpmStartListenersTest#aStartEventNoFlowLeavesIsRefused`).
+
+The job type names the process, `vanillabp__started__<scoped process id>`, and the configuration
+name of the start report for `job-timeout` and `retry-backoff` is `vanillabp__started`. Every place
+which asks whether a model reports its start asks `ZenBpmStartReports`. The handler takes the start
+event from the job's element, which for a listener is the start event itself. The adapter completes
+the job without variables, and writes the name of the workflow with `PATCH` before, for the reasons
+of decisions 7 and 46. They do not depend on what the engine does with a completion's variables. It
+writes those of an `end` listener into the instance
+(`ZenBpmBpmsInitiatedStartHandlerTest#theAggregateTheApplicationBuiltNamesTheWorkflow`). A start
+event which carries the listener gets no second, so a model wired twice is written once. The engine
+drops the whitespace around a listener's type, and so does every place of the adapter which compares
+one. Only a process which starts a workflow of its own subscribes the type, so the listener in the
+model of a process another process calls is refused when the process is wired.
+
+No version of the adapter with start markers was ever released, so the adapter writes no start
+marker and reads none. A version a snapshot of the adapter deployed with markers still hands out
+their jobs under the start report's type. The handler serves such a job as a start, with the
+marker's id as the start event and the kind of a none start event.
+
+Decisions 25, 28, 45, 46, 47 and 48 name "the marker" as the mechanism of a start. Each of them reads
+"the start report" from now on and holds unchanged otherwise: the engine stops at the listener's job
+as it stopped at the marker's, so a start message is still answered `201` before anything behind
+the start event runs, and the start row still records the instance key of a message-started
+workflow (`ZenBpmMessageIT`). While its start is reported, the start event of a workflow reads active
+in the history and in zenbpm-ui, and an incident of the report stands on the start event
+(`ZenBpmTaskProcessingIT#aWorkflowStartedUnderTheNameOfAStrangerEndsInAnIncidentAtItsStartEvent`).
+
+Keeping the markers behind a key was considered and rejected: two shapes of the model would double
+every test of the start. A process a workflow service claims may bring no execution listener of its
+own wherever the engine runs one, on a start event or on a task. Nothing of the application serves
+it, so a workflow would wait at its job for good (`ZenBpmUnsupportedConstructs`). This departs from
+the platform's `ADAPTER-AUTHORS.md`, which hands such a listener to `validateTaskWiring` and lets
+`implemented-externally=true` exempt it: here a marking does not let it pass, and the message says
+so. A listener on the process element itself passes, because the engine never runs it. A process
+nobody claims keeps every listener the engine runs, because whoever starts it serves its listeners.
+A listener's job is never taken for a task: neither the user-task poller nor a completion, a
+cancellation or a probe takes one, and the job stream fails one which shares its type with a task
+(`ZenBpmTaskOutcomesTest#theJobOfAListenerIsNoTask`,
+`ZenBpmJobHandlerTest#theJobOfAListenerIsNeverHandedToATaskMethod`).
+
+An engine built before the listeners were merged (commit `1508d552`) ignores the listener and would
+lose every start without a word, so the pinned engine runs on every node of the cluster before the
+application deploys (decision 15, README, "Supported engine version"); the adapter does not check
+it.
 
 ### 71. On Spring Boot the adapter itself makes a section written as `{}` keep its keys
 

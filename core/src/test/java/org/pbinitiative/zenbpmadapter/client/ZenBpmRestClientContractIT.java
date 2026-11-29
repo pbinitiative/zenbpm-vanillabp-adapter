@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.pbinitiative.zenbpmadapter.client.ContractFixtures.KEY_NOBODY_HOLDS;
+import static org.pbinitiative.zenbpmadapter.client.ContractFixtures.KEY_OF_A_PARTITION_OF_A_LARGER_CLUSTER;
 import static org.pbinitiative.zenbpmadapter.client.ContractFixtures.KEY_OF_NO_PARTITION;
 import static org.pbinitiative.zenbpmadapter.client.ContractFixtures.eventually;
 import static org.pbinitiative.zenbpmadapter.client.ContractFixtures.fixture;
@@ -48,6 +49,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.pbinitiative.zenbpmadapter.client.api.CreateInstanceRequest;
 import org.pbinitiative.zenbpmadapter.client.api.DeployedResource;
 import org.pbinitiative.zenbpmadapter.client.api.HistoryEntry;
@@ -145,7 +148,6 @@ class ZenBpmRestClientContractIT {
         assertEquals(1, status
                 .nodes()
                 .size(), status::toString);
-        assertEquals(List.of(1), status.partitions(), status::toString);
     }
 
     @Test
@@ -1062,14 +1064,15 @@ class ZenBpmRestClientContractIT {
         assertEquals(Optional.empty(), client.job(KEY_NOBODY_HOLDS));
     }
 
-    @Test
-    @DisplayName("A key of a partition the engine does not have is a 502, not a 404")
-    void aKeyOfAnUnknownPartitionIsA502() {
-        final var instance = assertThrows(ZenBpmApiException.class, () -> client.instance(KEY_OF_NO_PARTITION));
-        final var job = assertThrows(ZenBpmApiException.class, () -> client.job(KEY_OF_NO_PARTITION));
-
-        assertEquals(502, instance.getStatus());
-        assertEquals(502, job.getStatus());
+    @ParameterizedTest(name = "key {0}")
+    @ValueSource(longs = {
+            KEY_OF_NO_PARTITION, KEY_OF_A_PARTITION_OF_A_LARGER_CLUSTER
+    })
+    @DisplayName("A key of a partition the engine does not have is empty, as a key nobody holds is: partition 0, which holds what every partition shares, and a partition of a larger cluster")
+    void aKeyOfAnUnknownPartitionIsEmpty(final long key) {
+        assertEquals(Optional.empty(), client.instance(key));
+        assertEquals(Optional.empty(), client.job(key));
+        assertEquals(Optional.empty(), client.activeElementsOf(key));
     }
 
     /**

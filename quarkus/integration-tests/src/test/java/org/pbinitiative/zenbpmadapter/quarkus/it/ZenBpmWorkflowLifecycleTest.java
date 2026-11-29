@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -34,6 +35,8 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import javax.xml.parsers.DocumentBuilderFactory;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -46,6 +49,8 @@ import org.pbinitiative.zenbpmadapter.test.EngineLog;
 import org.pbinitiative.zenbpmadapter.test.EngineUnderTest;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -106,6 +111,8 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 class ZenBpmWorkflowLifecycleTest {
 
     private static final String SCOPED_PROCESS_ID = "zenbpm-e2e__StartProcess";
+
+    private static final String BPMN = "http://www.omg.org/spec/BPMN/20100524/MODEL";
 
     private static final String SCOPED_JOB_TYPE = "zenbpm-e2e__StartProcess__prepare";
 
@@ -366,10 +373,14 @@ class ZenBpmWorkflowLifecycleTest {
                         .stream()
                         .map(job -> job.get("state"))
                         .toList(), jobs::toString),
-                // the first job is the start marker's, which the application's own start passes
-                () -> assertEquals("vanillabp__started__Start", jobs
+                // the first job is the start report's on the start event, which the application's
+                // own start passes
+                () -> assertEquals("Start", jobs
                         .getFirst()
-                        .get("elementId"), jobs::toString));
+                        .get("elementId"), jobs::toString),
+                () -> assertEquals("vanillabp__started__zenbpm-e2e__TaskMatrix", jobs
+                        .getFirst()
+                        .get("type"), jobs::toString));
     }
 
     @Test
@@ -545,7 +556,7 @@ class ZenBpmWorkflowLifecycleTest {
     }
 
     @Test
-    @DisplayName("A workflow started by a message under the default message-start-lookup start-row is found through the start row its start marker wrote, so a correlation reaches it")
+    @DisplayName("A workflow started by a message under the default message-start-lookup start-row is found through the start row its start report wrote, so a correlation reaches it")
     void startWorkflowByMessageIsFoundThroughItsStartRow() {
         final var id = uniqueAggregateId();
 
@@ -721,6 +732,47 @@ class ZenBpmWorkflowLifecycleTest {
                         .path("state")
                         .asText()),
                 () -> assertTrue(subscribed.contains("vanillabp__ended__zenbpm-e2e__Packing"), subscribed));
+    }
+
+    @Test
+    @DisplayName("The model the boot deployed carries one end listener of the start type on each start event of the process itself, and no element of the adapter's at its start")
+    void theDeployedModelCarriesAStartListenerOnEachStartEvent() throws Exception {
+        final var key = ENGINE
+                .json("/v1/process-definitions?bpmnProcessId=%s&onlyLatest=true".formatted(SCOPED_PROCESS_ID))
+                .path("items")
+                .path(0)
+                .path("key")
+                .asText();
+        final var bpmn = parsed(ENGINE
+                .json("/v1/process-definitions/%s".formatted(key))
+                .path("bpmnData")
+                .asText());
+
+        final var ids = new ArrayList<String>();
+        final var everything = bpmn.getElementsByTagNameNS("*", "*");
+        for (var index = 0; index < everything.getLength(); index++) {
+            ids.add(((Element) everything.item(index)).getAttribute("id"));
+        }
+        final var process = (Element) bpmn
+                .getElementsByTagNameNS(BPMN, "process")
+                .item(0);
+        final var listenersByStartEvent = new ArrayList<String>();
+        for (var child = process.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (child instanceof Element startEvent && "startEvent".equals(startEvent.getLocalName())) {
+                final var listeners = startEvent.getElementsByTagNameNS("*", "executionListener");
+                for (var index = 0; index < listeners.getLength(); index++) {
+                    final var listener = (Element) listeners.item(index);
+                    listenersByStartEvent.add("%s %s %s".formatted(startEvent.getAttribute("id"), listener
+                            .getAttribute("eventType"), listener.getAttribute("type")));
+                }
+            }
+        }
+        assertAll(
+                () -> assertTrue(ids
+                        .stream()
+                        .noneMatch(id -> id.startsWith("vanillabp__started__")), ids::toString),
+                () -> assertEquals(List.of("Start end vanillabp__started__%s".formatted(SCOPED_PROCESS_ID)),
+                        listenersByStartEvent));
     }
 
     @Test
@@ -964,6 +1016,14 @@ class ZenBpmWorkflowLifecycleTest {
     }
 
     // the adapter's client is not on the test's classpath, and the engine's helper only reads
+    private static Document parsed(final String bpmn) throws Exception {
+        final var factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        return factory
+                .newDocumentBuilder()
+                .parse(new ByteArrayInputStream(bpmn.getBytes(StandardCharsets.UTF_8)));
+    }
+
     private static String startPastVanillaBp(final String orderRef) throws IOException, InterruptedException {
         try (var client = HttpClient.newHttpClient()) {
             final var answer = client.send(HttpRequest
@@ -1002,7 +1062,7 @@ class ZenBpmWorkflowLifecycleTest {
         return instances.getFirst();
     }
 
-    // the job of the instance's task: the job of its start marker, which comes first, is left out
+    // the job of the instance's task: the job of its start report, which comes first, is left out
     private static String awaitTheJobOf(final Object instanceKey) {
         await(() -> !tasksOf(instanceKey).isEmpty(), "a job of a task of instance %s".formatted(instanceKey));
         final var jobs = tasksOf(instanceKey);
@@ -1016,7 +1076,7 @@ class ZenBpmWorkflowLifecycleTest {
         return jobsOf(instanceKey)
                 .stream()
                 .filter(job -> !String
-                        .valueOf(job.get("elementId"))
+                        .valueOf(job.get("type"))
                         .startsWith("vanillabp__started__"))
                 .toList();
     }

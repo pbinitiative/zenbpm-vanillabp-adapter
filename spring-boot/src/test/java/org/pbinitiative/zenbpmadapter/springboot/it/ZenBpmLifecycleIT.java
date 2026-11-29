@@ -70,15 +70,16 @@ import io.vanillabp.spi.process.ProcessService;
 
 /**
  * How a booted Spring Boot application hears about the start of its workflows, against the pinned
- * engine: through the marker the adapter writes behind every start event. A workflow a timer
+ * engine: through the listener the adapter writes on every start event. A workflow a timer
  * started gets the aggregate the application's <code>&#64;WorkflowStartedByBpms</code> method
  * built and named, and is found through the instance key of its start afterwards, which is what a
  * correlation needs, because the workflow has no business key. So does a workflow somebody started
  * over the engine's REST API without a business key. A workflow the application started itself
- * passes its marker without a second aggregate, and so does a second delivery of a marker whose
- * completion the engine did not take, because the id written before is read from the instance. And
- * a process called on an aggregate of its own starts without the caller's name, so its own method
- * builds its aggregate.
+ * passes its start report without a second aggregate, and so does a second delivery of a start
+ * report whose completion the engine did not take, because the id written before is read from the
+ * instance. A workflow started on a version an earlier build of the adapter deployed with a start
+ * marker gets its aggregate at the marker. And a process called on an aggregate of its own starts
+ * without the caller's name, so its own method builds its aggregate.
  * <p>
  * It hears the end of its workflows through the marker the adapter writes in front of every end
  * event: a workflow which reaches an end event is reported with that end event, after the tasks the
@@ -94,7 +95,7 @@ import io.vanillabp.spi.process.ProcessService;
  * of a multi-instance call activity started.
  * <p>
  * The application {@link LifecycleItApplication} runs with <code>lifecycle-it.yaml</code>, which
- * gives the start marker of <code>Delivering</code> and the end marker of <code>Settling</code> a
+ * gives the start listener of <code>Delivering</code> and the end marker of <code>Settling</code> a
  * job-timeout of two seconds, and the end marker of <code>Returning</code> a retry-backoff of one
  * second. The engine gives every job three attempts, where its default is one. It reaches the
  * engine's REST API through a {@link RefusingEngineProxy}, which refuses a completion where a case
@@ -231,10 +232,10 @@ class ZenBpmLifecycleIT {
     }
 
     @Test
-    @DisplayName("A start marker the engine hands out again after its id was written, because its completion did not reach the engine, finds the id in the instance: the method is not called a second time, and the instance keeps the first id")
-    void aSecondDeliveryOfTheMarkerBuildsNothing() {
+    @DisplayName("A start report the engine hands out again after its id was written, because its completion did not reach the engine, finds the id in the instance: the method is not called a second time, and the instance keeps the first id")
+    void aSecondDeliveryOfTheStartReportBuildsNothing() {
         // the timer's workflow completes a task once after the boot, which must not take the
-        // refusal meant for the marker
+        // refusal meant for the start report
         eventually(() -> ticks
                 .findAll()
                 .stream()
@@ -243,7 +244,8 @@ class ZenBpmLifecycleIT {
         final var orderRef = uniqueOrderRef();
 
         // a 500 gives the completion up at once and leaves the job to its lock of two seconds,
-        // after which the engine hands the marker out again with the variables it was created with
+        // after which the engine hands the start report out again with the variables it was created
+        // with
         PROXY.refuse(RefusingEngineProxy.COMPLETION, 500, 1);
         final var started = startPastVanillaBp(orderRef);
         final var delivery = eventually(() -> deliveries
@@ -269,7 +271,7 @@ class ZenBpmLifecycleIT {
     }
 
     @Test
-    @DisplayName("A workflow the application started itself passes its start marker without a second aggregate: the method is not called, and the instance keeps the id it was started with")
+    @DisplayName("A workflow the application started itself passes its start report without a second aggregate: the method is not called, and the instance keeps the id it was started with")
     void theApplicationsOwnStartBuildsNothing() {
         final var orderRef = uniqueOrderRef();
         final var deliveryId = "own-%s".formatted(orderRef);

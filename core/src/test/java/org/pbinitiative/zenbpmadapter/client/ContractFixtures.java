@@ -38,6 +38,14 @@ final class ContractFixtures {
     static final long KEY_OF_NO_PARTITION = 1;
 
     /**
+     * A key of partition 2, which a cluster of one partition does not have, as a key handed out by
+     * a larger cluster would name it. The engine answers it as a key it does not know, as it
+     * answers a key of partition 0 (its <code>docs/reference/jobs.md</code>, "Keys of a partition
+     * the cluster does not have").
+     */
+    static final long KEY_OF_A_PARTITION_OF_A_LARGER_CLUSTER = (1L << 52) | (2L << 12);
+
+    /**
      * How long the engine may take to move an instance on after a command. It answers the command
      * once the instance moved, so this only bounds a test which waits for an effect.
      */

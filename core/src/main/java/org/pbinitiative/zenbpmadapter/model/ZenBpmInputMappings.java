@@ -127,6 +127,25 @@ final class ZenBpmInputMappings {
     }
 
     /**
+     * Adds a child to an extension element, in the extension element's namespace and with its
+     * prefix, such as an <code>executionListener</code> to <code>executionListeners</code>.
+     *
+     * @param extension The extension element, see {@link #addExtension(Element, String)}
+     * @param localName The local name of the child
+     * @return The new child
+     */
+    static Element addChildOf(
+        final Element extension,
+        final String localName
+    ) {
+        final var child = extension
+                .getOwnerDocument()
+                .createElementNS(extension.getNamespaceURI(), qualified(extension.getPrefix(), localName));
+        extension.appendChild(child);
+        return child;
+    }
+
+    /**
      * The BPMN elements of a file which have an id, by their id.
      *
      * @param document The file

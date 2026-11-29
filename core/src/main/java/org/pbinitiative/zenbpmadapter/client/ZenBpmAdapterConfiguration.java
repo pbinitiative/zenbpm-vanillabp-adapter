@@ -78,7 +78,7 @@ import java.util.stream.Collectors;
  * keeps none</li>
  * <li><code>message-start-lookup</code> (default <code>start-row</code>) - how a workflow which
  * <code>startWorkflowByMessage</code> started is found: <code>start-row</code> through the instance
- * key its start marker wrote into the start row, <code>scan</code> in addition by reading the
+ * key its start report wrote into the start row, <code>scan</code> in addition by reading the
  * running instances of its process, and <code>refuse</code> starts no workflow by a message</li>
  * <li><code>message-start-lookup-max-instances</code> (default
  * {@value #DEFAULT_MESSAGE_START_LOOKUP_MAX_INSTANCES}) - how many instances one lookup of
@@ -259,7 +259,7 @@ public class ZenBpmAdapterConfiguration {
 
         /**
          * A workflow is started by a message, and found through the instance key its start
-         * marker writes into the start row of its aggregate, and through nothing else. The
+         * report writes into the start row of its aggregate, and through nothing else. The
          * default.
          */
         START_ROW,

@@ -202,14 +202,7 @@ public class ZenBpmRestClient implements AutoCloseable {
             final var commit = status
                     .git()
                     .commitId();
-            final var partitions = Objects
-                    .requireNonNullElse(status.partitions(), Map.<String, Object>of())
-                    .keySet()
-                    .stream()
-                    .map(Integer::valueOf)
-                    .sorted()
-                    .toList();
-            return new EngineStatus(version, commit, nodes, partitions);
+            return new EngineStatus(version, commit, nodes);
         });
     }
 
@@ -320,9 +313,8 @@ public class ZenBpmRestClient implements AutoCloseable {
      * One process instance (<code>GET /v1/process-instances/{key}</code>).
      *
      * @param key The process instance key
-     * @return The instance, empty where the engine answers 404
-     * @throws ZenBpmApiException With status 502 where the key names a partition the engine does
-     *             not have: a key carries the partition which holds it
+     * @return The instance, empty where the engine answers 404, as it does for a key of a
+     *         partition it does not have
      */
     public Optional<ProcessInstanceRef> instance(final long key) {
         final var call = new Call(GET, "/v1/process-instances/%d".formatted(key));
@@ -341,9 +333,8 @@ public class ZenBpmRestClient implements AutoCloseable {
      * are not among them; the token which waits for a child stands at the element which started it.
      *
      * @param key The process instance key
-     * @return The element ids, empty where the engine answers 404
-     * @throws ZenBpmApiException With status 502 where the key names a partition the engine does
-     *             not have: a key carries the partition which holds it
+     * @return The element ids, empty where the engine answers 404, as it does for a key of a
+     *         partition it does not have
      */
     public Optional<List<String>> activeElementsOf(final long key) {
         final var call = new Call(GET, "/v1/process-instances/%d".formatted(key));
@@ -366,9 +357,8 @@ public class ZenBpmRestClient implements AutoCloseable {
      *
      * @param key The process instance key
      * @param elementId The element
-     * @return The keys, empty where the engine answers 404
-     * @throws ZenBpmApiException With status 502 where the key names a partition the engine does
-     *             not have: a key carries the partition which holds it
+     * @return The keys, empty where the engine answers 404, as it does for a key of a partition
+     *         it does not have
      */
     public Optional<List<Long>> tokensAt(
         final long key,
@@ -491,9 +481,8 @@ public class ZenBpmRestClient implements AutoCloseable {
      * One job (<code>GET /v1/jobs/{key}</code>).
      *
      * @param key The job key
-     * @return The job, empty where the engine answers 404
-     * @throws ZenBpmApiException With status 502 where the key names a partition the engine does
-     *             not have: a key carries the partition which holds it
+     * @return The job, empty where the engine answers 404, as it does for a key of a partition it
+     *         does not have
      */
     public Optional<JobRef> job(final long key) {
         final var call = new Call(GET, "/v1/jobs/%d".formatted(key));
@@ -941,7 +930,8 @@ public class ZenBpmRestClient implements AutoCloseable {
         final var assignee = job.assignee();
         final var inputVariables = variables(job.inputVariables());
         final var createdAt = Instant.parse(job.createdAt());
-        return new JobRef(key, type, state, elementId, elementType, elementInstanceKey, instanceKey, assignee, inputVariables, createdAt);
+        final var listenerEventType = job.listenerEventType();
+        return new JobRef(key, type, state, elementId, elementType, elementInstanceKey, instanceKey, assignee, inputVariables, createdAt, listenerEventType);
     }
 
     private static JobRef.State jobState(final String state) {

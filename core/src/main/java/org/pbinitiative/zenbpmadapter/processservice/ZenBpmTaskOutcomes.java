@@ -274,6 +274,9 @@ final class ZenBpmTaskOutcomes<A> {
         }
         final var rest = factory.rest();
         final var job = jobOf(rest, key.getAsLong(), taskId, operation);
+        if (job.isOfAListener()) {
+            throw ofAListener(job, taskId, operation);
+        }
         if (job.isAUserTask() != (kind == TaskKind.USER_TASK)) {
             throw ofTheOtherKind(job, taskId, operation);
         }
@@ -349,10 +352,6 @@ final class ZenBpmTaskOutcomes<A> {
         try {
             job = withinTheVisibilityWindow(() -> rest.job(key));
         } catch (final RuntimeException e) {
-            if (ZenBpmKeys.isAKeyOfAPartitionTheEngineDoesNotHave(rest, key, e)) {
-                throw taskNotFound(taskId, operation, "it names partition %d, which the engine does not have"
-                        .formatted(ZenBpmKeys.partitionOf(key)));
-            }
             throw notAnswered(taskId, operation, e);
         }
         return job.orElseThrow(() -> taskNotFound(taskId, operation, """
@@ -413,6 +412,22 @@ final class ZenBpmTaskOutcomes<A> {
                 .formatted(adapterId, word, taskId, why, operation));
     }
 
+    // the job of an execution listener is no task of either kind, and the start report among
+    // them is the adapter's own: a command for it would move the token on as if the work were done
+    private TaskNotFoundException ofAListener(
+        final JobRef job,
+        final String taskId,
+        final String operation
+    ) {
+        log.info("ZenBPM[{}]: the check before the commit found no {} '{}': its job is one of an execution listener",
+                adapterId, word, taskId);
+        return new TaskNotFoundException("""
+                ZenBPM adapter '%s': there is no %s '%s': the engine holds a job under that key, but of the \
+                execution listener of eventType="%s" and type '%s' on element '%s', which is no task. So the \
+                transaction which %s it is rolled back. VanillaBP ends no job of a listener."""
+                .formatted(adapterId, word, taskId, job.listenerEventType(), job.type(), job.elementId(), operation));
+    }
+
     // the platform asks with the id of the kind the caller named, and other engines find nothing
     // of the other kind under it, so neither does this one, whatever the state of the job
     private TaskNotFoundException ofTheOtherKind(
@@ -446,6 +461,15 @@ final class ZenBpmTaskOutcomes<A> {
                 .orElseThrow(() -> new IllegalStateException(
                         "ZenBPM adapter '%s': the engine node asked does not know %s %d yet, so it is not %s now"
                                 .formatted(adapterId, word, key, answer)));
+        // the check before the commit refused it, so this is a key nobody checked
+        if (job.isOfAListener()) {
+            log.warn("""
+                    ZenBPM[{}]: {} {} of workflow aggregate '{}' is not {}: the job under that key is one of the \
+                    execution listener of eventType="{}" and type '{}' on element '{}', which is no task, and \
+                    VanillaBP ends no job of a listener""", adapterId, word, key, request.workflowAggregateId(), answer,
+                    job.listenerEventType(), job.type(), job.elementId());
+            return Optional.empty();
+        }
         if (job.state() == JobRef.State.ACTIVE) {
             return Optional.of(job);
         }

@@ -29,13 +29,21 @@ A stream which breaks is opened again, and every type is subscribed again
 the application runs, so a proxy in front of it must not close a quiet gRPC call after a timeout of
 its own; where it does, the adapter opens it again, and the jobs arrive late for that moment.
 
+The job of an execution listener carries `listener_event_type` on the stream and
+`listenerEventType` over REST, `start` or `end`, and the element type of the listener's element, so a
+listener on a user task carries `USER_TASK`. The adapter reads both. It takes such a job only as its
+own start report, never as a task: the user-task poller passes over it, a completion or a
+cancellation of its key is refused, and the stream fails one which shares its type with a task
+(`ZenBpmUserTaskPollerTest#theJobOfAListenerOnAUserTaskIsNotHandedOver`,
+`ZenBpmJobHandlerTest#theJobOfAListenerIsNeverHandedToATaskMethod`).
+
 ## What the adapter calls over REST
 
 <!-- calls: DocumentationTest compares this table with the calls of the adapter's REST client -->
 | Call | When | Why |
 |---|---|---|
 | `GET /system/health/ready` | while the first deployment waits for the engine, and on every health check | to deploy only once the engine is ready (`startup-wait`), and to answer the health check |
-| `GET /system/status` | once at the start, and when a task id names a partition the engine does not hold | to log and check the engine's version and commit, and to know the engine's partitions |
+| `GET /system/status` | once at the start | to log the engine's version and commit, and to warn at the start where the engine reports another commit than the one the adapter was tested with, or none; the version is not compared, and the start goes on (`ZenBpmEnvironmentInfoTest#anotherCommitIsOneWarning`) |
 | `POST /v1/process-definitions` | at the start, once per BPMN file of a workflow module | to deploy the file; an unchanged file gets no new version |
 | `POST /v1/dmn-resource-definitions` | at the start, once per DMN file of a workflow module | to deploy the decisions |
 | `GET /v1/process-definitions` | at the start, before phase one refuses a message, and while the viewer reads | to list the versions of a process, with their version tags |
@@ -44,7 +52,7 @@ its own; where it does, the adapter opens it again, and the jobs arrive late for
 | `POST /v1/process-instances` | in phase two of a start | to start the workflow, under the aggregate's id as its business key |
 | `GET /v1/process-instances` | when VanillaBP asks whether a workflow exists, for a push, for the viewer, under `message-start-lookup: scan`, and at the start for each older version | to find the workflow of an aggregate by its business key, page by page, and to count the running workflows of an older version from the total of a page of one |
 | `GET /v1/process-instances/{key}` | once per instance a job names, when a workflow is looked up by the instance key its start row recorded, while the viewer reads, and at the end of a workflow or for an iteration | to read an instance's process, version, parent and business key, kept in a cache, and where its tokens stand |
-| `PATCH /v1/process-instances/{key}/variables` | before a job is completed or failed with an error code, for a push, and at a start marker | to write the values the aggregate shares into the workflow |
+| `PATCH /v1/process-instances/{key}/variables` | before a job is completed or failed with an error code, for a push, and at a start report | to write the values the aggregate shares into the workflow |
 | `GET /v1/process-instances/{key}/child-processes` | for a push, at the end of a workflow, for an iteration, and while the viewer reads | to find the instances which run below an instance |
 | `GET /v1/process-instances/{key}/history` | for the total of an iteration, and while the viewer reads | to read what the instance did |
 | `GET /v1/process-instances/{key}/incidents` | while the viewer reads | to name an incident nobody resolved |

@@ -20,6 +20,7 @@ import org.pbinitiative.zenbpmadapter.client.ZenBpmClientFactory.WorkflowModuleS
 import org.pbinitiative.zenbpmadapter.model.ZenBpmBpmnModel;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmCorrelationKeys;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmMarkerTasks;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmStartListeners;
 
 import io.vanillabp.integration.adapter.spi.NameClashAvoidanceSupport.ModelIdentifier;
 import io.vanillabp.spi.service.BpmsStartTrigger;
@@ -273,7 +274,7 @@ public final class ZenBpmProcessingContext {
                 .forEach(wiredProcess -> {
                     jobTypes.addAll(wiredProcess.jobTypes());
                     wiredProcess
-                            .startMarkerJobType()
+                            .startReportJobType()
                             .ifPresent(jobTypes::add);
                     if (!wiredProcess
                             .endMarkers()
@@ -426,10 +427,10 @@ public final class ZenBpmProcessingContext {
      * @param reportsItsStart Whether the start of one of its instances is the start of a workflow
      *            somebody listens to: <code>false</code> for a called process
      * @param reportsItsEnd Whether the application wants to hear about the end of its workflows
-     * @param startMarkers The start events the deployed model gives a start marker, each with what
-     *            triggers it, see {@link ZenBpmMarkerTasks}; empty where the model gives none, which
-     *            it does where the process starts no workflow of its own, or where the module
-     *            brings no model for it
+     * @param startReports The start events whose start the deployed model reports through its
+     *            start listener, each with what triggers it, see {@link org.pbinitiative.zenbpmadapter.model.ZenBpmStartListeners};
+     *            empty where the model reports none, which it does where the process starts no
+     *            workflow of its own, or where the module brings no model for it
      * @param endMarkers The end events the deployed model gives an end marker, each with how much of
      *            the workflow it ends, see {@link ZenBpmMarkerTasks}; empty where the model gives
      *            none, which it does where nobody listens to the end of its workflows, or where the
@@ -445,7 +446,7 @@ public final class ZenBpmProcessingContext {
         Set<String> jobTypes,
         boolean reportsItsStart,
         boolean reportsItsEnd,
-        Map<String, BpmsStartTrigger.Kind> startMarkers,
+        Map<String, BpmsStartTrigger.Kind> startReports,
         Map<String, ZenBpmMarkerTasks.Ending> endMarkers,
         Map<String, String> userTaskTypes
     ) {
@@ -456,22 +457,22 @@ public final class ZenBpmProcessingContext {
          */
         public WiredProcess {
             jobTypes = Collections.unmodifiableSet(new LinkedHashSet<>(jobTypes));
-            startMarkers = Collections.unmodifiableMap(new LinkedHashMap<>(startMarkers));
+            startReports = Collections.unmodifiableMap(new LinkedHashMap<>(startReports));
             endMarkers = Collections.unmodifiableMap(new LinkedHashMap<>(endMarkers));
             userTaskTypes = Collections.unmodifiableMap(new LinkedHashMap<>(userTaskTypes));
         }
 
         /**
-         * The job type of the process's start markers.
+         * The job type of the process's start reports, the listeners on its start events.
          *
-         * @return The job type as the engine knows it, empty where the model gives no start event a
-         *         marker
+         * @return The job type as the engine knows it, empty where the model reports the start of no
+         *         start event
          */
-        public Optional<String> startMarkerJobType() {
-            if (startMarkers.isEmpty()) {
+        public Optional<String> startReportJobType() {
+            if (startReports.isEmpty()) {
                 return Optional.empty();
             }
-            return Optional.of(ZenBpmMarkerTasks.startMarkerJobType(scopedBpmnProcessId));
+            return Optional.of(ZenBpmStartListeners.jobTypeOf(scopedBpmnProcessId));
         }
 
         /**

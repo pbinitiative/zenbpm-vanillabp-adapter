@@ -566,12 +566,16 @@ class ZenBpmDeployingTest {
                     TestWiring.claiming("Order"));
             deploymentService.setStartupReport(report);
             deploymentService.deployResources("shop", prepared(deploymentService, ORDER.replace(
-                    "<bpmn:process id=\"Order\" isExecutable=\"true\">", """
+                    "<bpmn:process id=\"Order\" isExecutable=\"true\">",
+                    """
                             <bpmn:message id="Message_Ordered" name="ordered" />
                             <bpmn:process id="Order" isExecutable="true">
                               <bpmn:startEvent id="Ordered">
+                                <bpmn:outgoing>Ordered_Leaving</bpmn:outgoing>
                                 <bpmn:messageEventDefinition messageRef="Message_Ordered" />
-                              </bpmn:startEvent>""")));
+                              </bpmn:startEvent>
+                              <bpmn:endEvent id="Ordered_Done" />
+                              <bpmn:sequenceFlow id="Ordered_Leaving" sourceRef="Ordered" targetRef="Ordered_Done" />""")));
         }
 
         final var named = "INFO  o.p.z.d.ZenBpmDeploymentService - ZenBPM[orders]: workflow module 'shop' has processes a message starts: 'Order'. vanillabp.adapters.orders.message-start-lookup is '%s': "
@@ -586,14 +590,14 @@ class ZenBpmDeployingTest {
         final var what = switch (lookup) {
             case START_ROW -> """
                     startWorkflowByMessage starts them, and the workflow it starts is found through the instance key \
-                    its start marker writes into the start row of the aggregate. Before the marker ran, in an \
+                    its start report writes into the start row of the aggregate. Before the report ran, in an \
                     application without a delivery log, and once the row is removed, it is not found, and a start \
                     sent again after its answer was lost may start a second workflow; 'scan' finds a running one in \
                     those cases as well. Once it ended, it is answered as unknown to the engine, which the platform's \
                     contract for adapters does not allow.""";
             case SCAN -> """
                     startWorkflowByMessage starts them, and the workflow it starts is found through the instance key \
-                    its start marker writes into the start row of the aggregate, and where the row does not know it, \
+                    its start report writes into the start row of the aggregate, and where the row does not know it, \
                     by reading their instances. Once it ended, it is answered as unknown to the engine, which the \
                     platform's contract for adapters does not allow.""";
             case REFUSE -> """

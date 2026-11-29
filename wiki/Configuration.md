@@ -115,7 +115,7 @@ And keys of VanillaBP outside the section which decide what this adapter does:
 | `vanillabp.delivery.retention`                                                                 | `async-task-lock-renewal` has to stay below it, or the start ends (`ZenBpmAdapterConfigurationTest#theAsyncTaskLockRenewalStaysBelowTheDeliveryRetention`)                                                                                                                                                                                                                                                           |
 | `vanillabp.delivery.max-task-age`                                                              | how old a task left open may get before `async-task-max-age-action` applies                                                                                                                                                                                                                                                                                                                                          |
 | `vanillabp.delivery.workflow-start-retention`                                                  | how long the start row lives which finds a workflow the engine started, see [GAPS 1](Deviations#gaps-1-a-workflow-the-engine-started-carries-no-business-key)                                                                                                                                                                                                                                                        |
-| `vanillabp.delivery.release-on-workflow-end`                                                   | asks for the end of every workflow, which the adapter learns from an end marker, see [GAPS 8](Deviations#gaps-8-no-listeners-and-no-event-stream)                                                                                                                                                                                                                                                                    |
+| `vanillabp.delivery.release-on-workflow-end`                                                   | asks for the end of every workflow, which the adapter learns from an end marker, see [GAPS 8](Deviations#gaps-8-no-end-listener-and-no-event-stream)                                                                                                                                                                                                                                                                 |
 | `vanillabp.delivery.check-open-tasks-on-delivery`, `vanillabp.delivery.max-open-tasks-checked` | after each delivery VanillaBP asks the adapter about the other tasks it believes open in the workflow, at most ten by default; each question costs one read of a job at the engine (`ZenBpmOpenTaskProbeTest#theStateOfTheJobDecides`), see [Completing and canceling asynchronous tasks](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-tasks#completing-and-canceling-asynchronous-tasks) |
 | `vanillabp.outbox.wait-for-visibility-at-most`                                                 | how long a message nothing waits for is published again before its entry is blocked, see [GAPS 5](Deviations#gaps-5-a-message-nothing-waits-for-is-dropped)                                                                                                                                                                                                                                                          |
 
@@ -255,6 +255,13 @@ under the default type (`ZenBpmModelReaderTest#aFormNamesNoUserTask`) and is not
 method named after the form. Give it a `zenbpm:taskDefinition type` with that name, as the
 [blueprints](Blueprints) do on ZenBPM.
 
+**An execution listener of your model** cannot be marked `implemented-externally`. In a process a
+workflow service claims, every listener which the engine runs ends the start, on a start event or on
+a task, because nothing of the application serves it and the workflow would wait at its job for good
+(`ZenBpmModelledListenerBootTest`). Take it out of the model. A process nobody claims keeps its
+listeners, and so does the process element, where the engine never runs one
+([GAPS 14](Deviations#gaps-14-constructs-the-engine-refuses-or-runs-differently)).
+
 **No correlation key has to be modelled.** Every message a claimed workflow waits for, and which
 carries no `zenbpm:subscription` of yours, gets the aggregate's id as its key, so `correlateMessage`
 works as on Camunda 8 (`ZenBpmCorrelationKeysTest#aMessageWithoutAKeyGetsTheAggregateId`). A key you
@@ -265,9 +272,15 @@ both start a workflow of the module and be awaited by a claimed one
 
 **What else the adapter writes into the model it deploys**, and where you see it in the engine:
 
-- a start marker, the service task `vanillabp__started`, behind every start event of a process which
-  starts a workflow of its own ([GAPS 8](Deviations#gaps-8-no-listeners-and-no-event-stream),
-  `ZenBpmMarkerTasksTest#aMarkerFollowsEveryStartEventOfTheProcessItself`);
+- a start listener, an `end` execution listener of the job type `vanillabp__started__<process>`, on
+  every start event of a process which starts a workflow of its own; it adds no element, no flow and
+  no shape (`ZenBpmStartListenersTest#aListenerStandsOnEveryStartEventOfTheProcessItself`,
+  `ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`). Its configuration name, for
+  `job-timeout` and `retry-backoff`, is `vanillabp__started`;
+- an `outgoing` reference on a start event for each flow which names the start event only as its
+  `sourceRef`, because the engine follows those references and refuses a listener on an element
+  without one (`ZenBpmStartListenersTest#aStartEventGetsTheOutgoingReferencesItLacks`). A start
+  event which no flow leaves ends the start;
 - an end marker, `vanillabp__ended`, in front of every none, message and terminate end event, where
   the application listens to the end of the workflow
   (`ZenBpmMarkerTasksTest#anEndMarkerStandsInFrontOfEveryEndEventOfTheProcessItself`);
@@ -441,7 +454,7 @@ The engine gives a workflow it starts by a message no business key and names no 
 answer ([GAPS 1](Deviations#gaps-1-a-workflow-the-engine-started-carries-no-business-key)), so a
 search by the aggregate's id never finds it. `message-start-lookup` says how it is found:
 
-- **`start-row`**, the default: the start marker behind the message start event reports the
+- **`start-row`**, the default: the start report of the message start event reports the
   instance's key, which VanillaBP writes into the start row of the aggregate, and every later
   operation on the running workflow finds it through that key
   (`ZenBpmMessageIT#aMessageStartedWorkflowIsFoundThroughItsStartRow`). The row lives for
@@ -523,19 +536,19 @@ nothing, while starts and questions still go over REST (`ZenBpmHealthTest#aReady
 meters, each tagged `adapter` with the adapter id, beside those VanillaBP publishes for every BPMS
 (`MicrometerZenBpmMetricsTest`, `ZenBpmMetricsIT`):
 
-|                Meter                 |  Kind   |                                  What it says                                   |
-|--------------------------------------|---------|---------------------------------------------------------------------------------|
-| `vanillabp.zenbpm.jobs.received`     | counter | jobs the job stream handed over, every delivery                                 |
-| `vanillabp.zenbpm.jobs.completed`    | counter | jobs a handler answered with a completion or a BPMN error, the markers included |
-| `vanillabp.zenbpm.jobs.failed`       | counter | jobs failed at the engine: a handler threw, or the adapter raised an incident   |
-| `vanillabp.zenbpm.jobs.queued`       | counter | jobs which found no free handler slot and waited for one                        |
-| `vanillabp.zenbpm.jobs.redelivered`  | counter | deliveries of a job the engine had handed out before                            |
-| `vanillabp.zenbpm.lock.renewed`      | counter | extensions of a running handler's lock the engine granted                       |
-| `vanillabp.zenbpm.lock.lost`         | counter | locks which ended while their handler ran                                       |
-| `vanillabp.zenbpm.stream.reconnects` | counter | attempts of the job stream to open its call again after it broke                |
-| `vanillabp.zenbpm.usertasks.polls`   | counter | looks at the user tasks                                                         |
-| `vanillabp.zenbpm.slots.busy`        | gauge   | handler slots taken right now                                                   |
-| `vanillabp.zenbpm.slots.free`        | gauge   | handler slots free right now                                                    |
+|                Meter                 |  Kind   |                                           What it says                                            |
+|--------------------------------------|---------|---------------------------------------------------------------------------------------------------|
+| `vanillabp.zenbpm.jobs.received`     | counter | jobs the job stream handed over, every delivery                                                   |
+| `vanillabp.zenbpm.jobs.completed`    | counter | jobs a handler answered with a completion or a BPMN error, start reports and end markers included |
+| `vanillabp.zenbpm.jobs.failed`       | counter | jobs failed at the engine: a handler threw, or the adapter raised an incident                     |
+| `vanillabp.zenbpm.jobs.queued`       | counter | jobs which found no free handler slot and waited for one                                          |
+| `vanillabp.zenbpm.jobs.redelivered`  | counter | deliveries of a job the engine had handed out before                                              |
+| `vanillabp.zenbpm.lock.renewed`      | counter | extensions of a running handler's lock the engine granted                                         |
+| `vanillabp.zenbpm.lock.lost`         | counter | locks which ended while their handler ran                                                         |
+| `vanillabp.zenbpm.stream.reconnects` | counter | attempts of the job stream to open its call again after it broke                                  |
+| `vanillabp.zenbpm.usertasks.polls`   | counter | looks at the user tasks                                                                           |
+| `vanillabp.zenbpm.slots.busy`        | gauge   | handler slots taken right now                                                                     |
+| `vanillabp.zenbpm.slots.free`        | gauge   | handler slots free right now                                                                      |
 
 What to alert on is the pair `vanillabp.zenbpm.stream.reconnects` rising while
 `vanillabp.zenbpm.jobs.received` stays flat: the job stream is down while REST works, for example
@@ -552,7 +565,8 @@ naming the engine it reached, its version and commit
 At startup the versions of a process which are older than the one this start deployed are checked:
 VanillaBP names such a version with the number of workflows which still run on it, a task of it no
 method serves any more, and what those workflows miss of what the adapter writes into the model it
-deploys, the markers and the mappings into a multi-instance body (`ZenBpmOldProcessVersionsIT`). A
+deploys, the start reports, the end markers and the mappings into a multi-instance body
+(`ZenBpmOldProcessVersionsIT`). A
 version you retired with `vanillabp.adapters.<id>.outfaded-versions` is not checked for its tasks;
 the workflows still running on it are named instead. The numbers are counted by the engine, so the
 start reads no page of instances, and each model is read once per start

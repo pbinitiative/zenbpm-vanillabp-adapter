@@ -50,8 +50,7 @@ class ZenBpmTaskProbesTest {
     private static final WorkflowScope SCOPE = WorkflowScope.of("shop", "Order");
 
     /**
-     * A key of partition 1, the one partition the fake engine reports: a key carries its partition
-     * in bits 12 to 21.
+     * A key of partition 1: a key carries its partition in bits 12 to 21.
      */
     private static final long JOB = (1L << 52) | (1L << 12) | 600;
 
@@ -113,6 +112,23 @@ class ZenBpmTaskProbesTest {
     }
 
     @Test
+    @DisplayName("The job of an execution listener is unknown to both probes without reading its instance, also a listener on a user task and the adapter's own start report")
+    void theJobOfAListenerIsUnknown() {
+        engine.answers("GET", JOB_PATH, 200, userTaskJob("active").replace("\"elementType\"",
+                "\"listenerEventType\": \"start\", \"elementType\""));
+        final var userTask = processService.awarenessOfUserTask(SCOPE, "order-1", String.valueOf(JOB));
+        engine.answers("GET", JOB_PATH, 200, job("active")
+                .replace("\"SERVICE_TASK\"", "\"START_EVENT\"")
+                .replace("\"elementType\"", "\"listenerEventType\": \"end\", \"elementType\""));
+        final var task = processService.awarenessOfTask(SCOPE, "order-1", String.valueOf(JOB));
+
+        assertAll(
+                () -> assertEquals(WorkflowAwareness.UNKNOWN_TO_BPMS, userTask),
+                () -> assertEquals(WorkflowAwareness.UNKNOWN_TO_BPMS, task),
+                () -> assertEquals(List.of("GET %s".formatted(JOB_PATH), "GET %s".formatted(JOB_PATH)), requests()));
+    }
+
+    @Test
     @DisplayName("A job of a process outside the scope is unknown")
     void aJobOutsideTheScopeIsUnknown() {
         engine.answers("GET", JOB_PATH, 200, job("active"));
@@ -153,33 +169,15 @@ class ZenBpmTaskProbesTest {
     }
 
     @Test
-    @DisplayName("A 502 for a key of a partition the engine does not report is unknown, after one more read")
+    @DisplayName("A key of a partition the engine does not have is unknown on the engine's 404, with no other request")
     void aKeyOfAPartitionTheEngineDoesNotHaveIsUnknown() {
-        // partition 2, while the engine reports partition 1 only
+        // partition 2, which the engine answers as any key it does not know
         final var keyOfPartitionTwo = (1L << 52) | (2L << 12);
-        engine.answers("GET", "/v1/jobs/%d".formatted(keyOfPartitionTwo), 502, """
-                {"code":"CLUSTER_ERROR","message":"partition 2 not found"}""");
-        engine.answers("GET", "/system/status", 200, status(1));
+        engine.answers("GET", "/v1/jobs/%d".formatted(keyOfPartitionTwo), 404, """
+                {"code":"NOT_FOUND","message":"job not found"}""");
 
         assertAll(
                 () -> assertEquals(WorkflowAwareness.UNKNOWN_TO_BPMS, processService.awarenessOfTask(SCOPE,
-                        "order-1", String.valueOf(keyOfPartitionTwo))),
-                () -> assertEquals(List.of("GET /v1/jobs/%d".formatted(keyOfPartitionTwo), "GET /system/status"),
-                        requests()),
-                () -> assertTrue(requests().size() <= SCOPE
-                        .bpmnProcessIds()
-                        .size() + 1, () -> requests().toString()));
-    }
-
-    @Test
-    @DisplayName("Only a 502 makes the probe read the engine's partitions: any other failure for a key of a partition it does not have is unavailable")
-    void onlyA502IsComparedWithThePartitions() {
-        final var keyOfPartitionTwo = (1L << 52) | (2L << 12);
-        engine.answers("GET", "/v1/jobs/%d".formatted(keyOfPartitionTwo), 503, null);
-        engine.answers("GET", "/system/status", 200, status(1));
-
-        assertAll(
-                () -> assertEquals(WorkflowAwareness.BPMS_UNAVAILABLE, processService.awarenessOfTask(SCOPE,
                         "order-1", String.valueOf(keyOfPartitionTwo))),
                 () -> assertEquals(List.of("GET /v1/jobs/%d".formatted(keyOfPartitionTwo)), requests()));
     }
@@ -191,12 +189,10 @@ class ZenBpmTaskProbesTest {
         final String what,
         final FakeEngine.Handler jobAnswer,
         final FakeEngine.Handler userTaskJobAnswer,
-        final FakeEngine.Handler instanceAnswer,
-        final FakeEngine.Handler statusAnswer
+        final FakeEngine.Handler instanceAnswer
     ) {
         engine.answers("GET", JOB_PATH, jobAnswer);
         engine.answers("GET", INSTANCE_PATH, instanceAnswer);
-        engine.answers("GET", "/system/status", statusAnswer);
         final var task = processService.awarenessOfTask(SCOPE, "order-1", String.valueOf(JOB));
         engine.answers("GET", JOB_PATH, userTaskJobAnswer);
         final var userTask = processService.awarenessOfUserTask(SCOPE, "order-1", String.valueOf(JOB));
@@ -339,7 +335,6 @@ class ZenBpmTaskProbesTest {
         final var waiting = answer(200, job("active"));
         final var waitingUserTask = answer(200, userTaskJob("active"));
         final var found = answer(200, instance("shop__Order"));
-        final var onePartition = answer(200, status(1));
         final var unavailable = answer(503, null);
         final var locked = answer(500, """
                 {"code":"TECHNICAL_ERROR","message":"database is locked"}""");
@@ -348,22 +343,14 @@ class ZenBpmTaskProbesTest {
         final var partitionNotFound = answer(502, """
                 {"code":"CLUSTER_ERROR","message":"partition not found"}""");
         return Stream.of(
-                Arguments.of("a 503 for the job", unavailable, unavailable, found, onePartition),
-                Arguments.of("a 500 for the job", locked, locked, found, onePartition),
-                Arguments.of("a 502 for a key of a partition the engine has", noLeader, noLeader, found,
-                        onePartition),
-                Arguments.of("a 502 for the job and no status", partitionNotFound, partitionNotFound, found,
-                        unavailable),
-                Arguments.of("a 502 for the job and a status without partitions", partitionNotFound,
-                        partitionNotFound, found, answer(200, statusWith(""))),
-                Arguments.of("a 502 for the job and a status whose partitions are null", partitionNotFound,
-                        partitionNotFound, found, answer(200, statusWith(", \"partitions\": null"))),
-                Arguments.of("a 502 for the job and a status naming no partition", partitionNotFound,
-                        partitionNotFound, found, answer(200, statusWith(", \"partitions\": {}"))),
+                Arguments.of("a 503 for the job", unavailable, unavailable, found),
+                Arguments.of("a 500 for the job", locked, locked, found),
+                Arguments.of("a 502 for a partition without a leader", noLeader, noLeader, found),
+                Arguments.of("a 502 whose message says the partition is not found", partitionNotFound,
+                        partitionNotFound, found),
                 Arguments.of("a job whose instance the engine does not know", waiting, waitingUserTask, answer(404, """
-                        {"code":"NOT_FOUND","message":"process instance not found"}"""), onePartition),
-                Arguments.of("a job whose instance cannot be read", waiting, waitingUserTask, unavailable,
-                        onePartition));
+                        {"code":"NOT_FOUND","message":"process instance not found"}""")),
+                Arguments.of("a job whose instance cannot be read", waiting, waitingUserTask, unavailable));
     }
 
     private List<String> requests() {
@@ -400,16 +387,6 @@ class ZenBpmTaskProbesTest {
                 {"key": %d, "processDefinitionKey": 4503599627370401, "bpmnProcessId": "%s", "version": 1,
                  "createdAt": "2026-10-17T10:00:00Z", "state": "active", "parentProcessInstanceKey": 4503599627370501,
                  "processType": "subprocess", "variables": {}}""".formatted(INSTANCE, scopedProcessId);
-    }
-
-    private static String status(final int partition) {
-        return statusWith(", \"partitions\": {\"%d\": {\"id\": %d}}".formatted(partition, partition));
-    }
-
-    private static String statusWith(final String partitions) {
-        return """
-                {"git": {"commitId": "%s"}, "build": {"version": "v1.8.0"}, "nodes": {"zen-1": {}}%s}"""
-                .formatted(FakeEngine.pinnedCommitAsReported(), partitions);
     }
 
     private static String versions(final long... keys) {

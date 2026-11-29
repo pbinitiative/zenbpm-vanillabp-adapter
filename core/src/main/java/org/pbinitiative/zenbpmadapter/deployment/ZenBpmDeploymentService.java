@@ -44,6 +44,8 @@ import org.pbinitiative.zenbpmadapter.model.ZenBpmModelReader;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmModelWriter;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmMultiInstanceItems;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmScoping;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmStartListeners;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmStartReports;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmTaskParameters;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmUnsupportedConstructs;
 import org.pbinitiative.zenbpmadapter.observability.ZenBpmMetrics;
@@ -486,7 +488,10 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                 .workflowTaskWiring()
                 .isClaimedByAWorkflowService(workflowModuleId, bpmnProcessId);
         if (firstPreparation) {
-            ZenBpmUnsupportedConstructs.check(workflowModuleId, model, claimed);
+            ZenBpmUnsupportedConstructs.check(workflowModuleId, model, claimed, ZenBpmStartListeners.jobTypeOf(
+                    collaborators
+                            .scoping()
+                            .scopedProcessId(workflowModuleId, bpmnProcessId, adapterId)));
         }
         collaborators
                 .scoping()
@@ -558,9 +563,10 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
      * token; refuses a method which wants the item of an iteration whose element names none, see
      * {@link ZenBpmMultiInstanceItems}; carries the aggregate id to a process called on the same
      * aggregate from inside a multi-instance body, see {@link ZenBpmCallActivities}; writes a start
-     * marker behind every start event of a process which starts a workflow of its own, and an end
-     * marker in front of every end event of a process whose end the platform wants to hear about,
-     * see {@link ZenBpmMarkerTasks}; and remembers
+     * listener on every start event of a process which starts a workflow of its own, see
+     * {@link ZenBpmStartListeners}, and refuses one the model of any other process carries; writes
+     * an end marker in front of every end event of a process whose end the platform wants to hear
+     * about, see {@link ZenBpmMarkerTasks}; and remembers
      * what the start of the workflow processing and the lifecycle of a workflow need, the
      * <code>job-timeout</code> of each job type included, and the job type of each user task a
      * method serves, whose notifications are polled, see decision 12 in the repository's DECISIONS.md;
@@ -628,7 +634,10 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                 });
         final var scopedProcessId = scoping.scopedProcessId(workflowModuleId, bpmnProcessId, adapterId);
         final var reportsItsStart = reportsItsStart(workflowModuleId, bpmnProcessId);
-        final Map<String, BpmsStartTrigger.Kind> startMarkers = reportsItsStart ? writeTheStartMarkers(
+        if (!reportsItsStart) {
+            refuseAStartReportNobodyServes(workflowModuleId, filename, bpmnProcessId, scopedProcessId, model);
+        }
+        final Map<String, BpmsStartTrigger.Kind> startReports = reportsItsStart ? writeTheStartReports(
                 workflowModuleId, bpmnProcessId, scopedProcessId, model, context) : Map.of();
         final var reportsItsEnd = reportsItsEnd(workflowModuleId, bpmnProcessId);
         final Map<String, ZenBpmMarkerTasks.Ending> endMarkers = reportsItsEnd ? writeTheEndMarkers(model,
@@ -636,7 +645,7 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
         recordTheJobTimeoutOfTheEndMarkers(workflowModuleId, bpmnProcessId, ZenBpmMarkerTasks.endMarkerJobType(
                 scopedProcessId), context);
         context.recordWiring(
-                new WiredProcess(bpmnProcessId, scopedProcessId, jobTypes, reportsItsStart, reportsItsEnd, startMarkers, endMarkers, userTasksNotifiedOf(
+                new WiredProcess(bpmnProcessId, scopedProcessId, jobTypes, reportsItsStart, reportsItsEnd, startReports, endMarkers, userTasksNotifiedOf(
                         workflowModuleId, bpmnProcessId, model)));
         recordServed(workflowModuleId, bpmnProcessId, scopedProcessId);
         log.info(
@@ -1019,7 +1028,7 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
         if (declared
                 .jobTypes()
                 .isEmpty() && declared
-                        .startMarkers()
+                        .startReports()
                         .isEmpty() && declared
                                 .endMarkers()
                                 .isEmpty() && declared
@@ -1037,9 +1046,9 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                     refuseAnotherJobTimeoutOfASharedType(jobType,
                             new ModuleJobTimeout(workflowModuleId, bpmnProcessId, taskDefinition, jobTimeout));
                 });
-        // a type which no start marker gives the declared process is not subscribed, so a timeout
+        // a type which no start listener gives the declared process is not subscribed, so a timeout
         // recorded for it is never read
-        recordTheJobTimeoutOfTheStartMarkers(workflowModuleId, bpmnProcessId, ZenBpmMarkerTasks.startMarkerJobType(
+        recordTheJobTimeoutOfTheStartReports(workflowModuleId, bpmnProcessId, ZenBpmStartListeners.jobTypeOf(
                 declared.scopedBpmnProcessId()), context);
         recordTheJobTimeoutOfTheEndMarkers(workflowModuleId, bpmnProcessId, ZenBpmMarkerTasks.endMarkerJobType(
                 declared.scopedBpmnProcessId()), context);
@@ -1047,21 +1056,21 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                 new WiredProcess(bpmnProcessId, declared.scopedBpmnProcessId(), new LinkedHashSet<>(declared
                         .jobTypes()
                         .values()), reportsItsStart(workflowModuleId, bpmnProcessId), reportsItsEnd(workflowModuleId,
-                                bpmnProcessId), declared.startMarkers(), declared.endMarkers(), declared
+                                bpmnProcessId), declared.startReports(), declared.endMarkers(), declared
                                         .userTaskTypes()));
     }
 
-    // see decision 44 in the repository's DECISIONS.md: asked once the wiring of the process was
-    // validated, because only then does the core know whether another process calls it
-    private Map<String, BpmsStartTrigger.Kind> writeTheStartMarkers(
+    // see decisions 44 and 70 in the repository's DECISIONS.md: asked once the wiring of the
+    // process was validated, because only then does the core know whether another process calls it
+    private Map<String, BpmsStartTrigger.Kind> writeTheStartReports(
         final String workflowModuleId,
         final String bpmnProcessId,
         final String scopedProcessId,
         final ZenBpmBpmnModel model,
         final ZenBpmProcessingContext context
     ) {
-        final var jobType = ZenBpmMarkerTasks.startMarkerJobType(scopedProcessId);
-        ZenBpmMarkerTasks.insertStartMarkers(model, jobType);
+        final var jobType = ZenBpmStartListeners.jobTypeOf(scopedProcessId);
+        ZenBpmStartListeners.write(workflowModuleId, model, jobType);
         if (!model
                 .messageStarts()
                 .isEmpty()) {
@@ -1069,16 +1078,39 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                     .workflowTaskWiring()
                     .resolveWorkflowAggregateIdName(workflowModuleId, bpmnProcessId));
         }
-        recordTheJobTimeoutOfTheStartMarkers(workflowModuleId, bpmnProcessId, jobType, context);
-        final var startMarkers = new LinkedHashMap<String, BpmsStartTrigger.Kind>();
+        recordTheJobTimeoutOfTheStartReports(workflowModuleId, bpmnProcessId, jobType, context);
+        final var startReports = new LinkedHashMap<String, BpmsStartTrigger.Kind>();
         model
                 .startEvents()
-                .forEach(startEvent -> startMarkers.put(startEvent.elementId(), startEvent.kind()));
-        return startMarkers;
+                .forEach(startEvent -> startReports.put(startEvent.elementId(), startEvent.kind()));
+        return startReports;
+    }
+
+    // the check of the file let the adapter's own start listener pass, but only a process which
+    // starts a workflow of its own subscribes its type, which the core tells once the wiring is
+    // validated; anywhere else its job would wait for good
+    private static void refuseAStartReportNobodyServes(
+        final String workflowModuleId,
+        final String filename,
+        final String bpmnProcessId,
+        final String scopedProcessId,
+        final ZenBpmBpmnModel model
+    ) {
+        final var startEvents = ZenBpmStartReports.of(model, ZenBpmStartListeners.jobTypeOf(scopedProcessId));
+        if (startEvents.isEmpty()) {
+            return;
+        }
+        throw new IllegalStateException("""
+                BPMN file '%s' of workflow module '%s': the start events %s of process '%s' carry the execution \
+                listener of type '%s', through which VanillaBP hears that a workflow started. The process starts \
+                no workflow of its own here, as one another process calls, so nothing serves that listener and \
+                its job would wait for good. Take the listener out of the model."""
+                .formatted(filename, workflowModuleId, startEvents, bpmnProcessId, ZenBpmStartListeners.jobTypeOf(
+                        scopedProcessId)));
     }
 
     // see decision 52 in the repository's DECISIONS.md: asked once the wiring of the process was
-    // validated, as the start markers are, because only then does the core answer no for a called
+    // validated, as the start listeners are, because only then does the core answer no for a called
     // process; the type is subscribed and its timeout recorded whatever this model gets, for the
     // markers of older versions
     private static Map<String, ZenBpmMarkerTasks.Ending> writeTheEndMarkers(
@@ -1098,14 +1130,15 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                 ZenBpmMarkerTasks.END_MARKER_TASK), bpmnProcessId, ZenBpmMarkerTasks.END_MARKER_TASK, adapterId);
     }
 
-    private void recordTheJobTimeoutOfTheStartMarkers(
+    private void recordTheJobTimeoutOfTheStartReports(
         final String workflowModuleId,
         final String bpmnProcessId,
         final String jobType,
         final ZenBpmProcessingContext context
     ) {
         context.recordJobTimeout(jobType, jobTimeouts.jobTimeoutFor(workflowModuleId, bpmnProcessId,
-                ZenBpmMarkerTasks.START_MARKER_TASK), bpmnProcessId, ZenBpmMarkerTasks.START_MARKER_TASK, adapterId);
+                ZenBpmStartListeners.START_REPORT_TASK), bpmnProcessId, ZenBpmStartListeners.START_REPORT_TASK,
+                adapterId);
     }
 
     private boolean reportsItsStart(
@@ -1281,14 +1314,14 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
         final var what = switch (lookup) {
             case START_ROW -> """
                     startWorkflowByMessage starts them, and the workflow it starts is found through the instance \
-                    key its start marker writes into the start row of the aggregate. Before the marker ran, in an \
+                    key its start report writes into the start row of the aggregate. Before the report ran, in an \
                     application without a delivery log, and once the row is removed, it is not found, and a start \
                     sent again after its answer was lost may start a second workflow; '%s' finds a running one in \
                     those cases as well. Once it ended, it is answered as unknown to the engine, which the \
                     platform's contract for adapters does not allow.""".formatted(MessageStartLookup.SCAN.configured());
             case SCAN -> """
                     startWorkflowByMessage starts them, and the workflow it starts is found through the instance \
-                    key its start marker writes into the start row of the aggregate, and where the row does not \
+                    key its start report writes into the start row of the aggregate, and where the row does not \
                     know it, by reading their instances. Once it ended, it is answered as unknown to the engine, \
                     which the platform's contract for adapters does not allow.""";
             case REFUSE -> """

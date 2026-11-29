@@ -218,7 +218,7 @@ class ZenBpmProcessVersionCatalogTest {
     }
 
     @Test
-    @DisplayName("What a workflow on an older version misses is what the deployed model carries and the older one lacks: the end markers, the start markers and the names mapped into a multi-instance body")
+    @DisplayName("What a workflow on an older version misses is what the deployed model carries and the older one lacks: the end markers, the start listeners and the names mapped into a multi-instance body")
     void whatOlderVersionsMissIsReadFromTheModels() throws JsonProcessingException {
         recordDeployed(deployed(TestWiring
                 .claiming("Orders")

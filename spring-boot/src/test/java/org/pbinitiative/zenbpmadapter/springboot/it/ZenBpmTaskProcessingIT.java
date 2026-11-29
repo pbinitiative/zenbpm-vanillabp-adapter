@@ -265,7 +265,7 @@ class ZenBpmTaskProcessingIT {
     }
 
     @Test
-    @DisplayName("The job of a workflow whose aggregate this application does not hold ends in an incident at once, whose message is the platform's: a process called on the parcel's aggregate, which passes no start marker, started under the name of a parcel nobody stored")
+    @DisplayName("The job of a workflow whose aggregate this application does not hold ends in an incident at once, whose message is the platform's: a process called on the parcel's aggregate, which reports no start of its own, started under the name of a parcel nobody stored")
     void aJobOfAWorkflowThisApplicationDoesNotOwnEndsInAnIncident() {
         final var strangerId = uniqueParcelId();
 
@@ -298,8 +298,8 @@ class ZenBpmTaskProcessingIT {
     }
 
     @Test
-    @DisplayName("A workflow started under the name of an aggregate this application does not hold ends in an incident at its start marker at once, whose message is the platform's, before any task runs")
-    void aWorkflowStartedUnderTheNameOfAStrangerEndsInAnIncidentAtItsStartMarker() {
+    @DisplayName("A workflow started under the name of an aggregate this application does not hold ends in an incident of its start report on its start event at once, whose message is the platform's, before any task runs")
+    void aWorkflowStartedUnderTheNameOfAStrangerEndsInAnIncidentAtItsStartEvent() {
         final var strangerId = uniqueParcelId();
 
         final var started = rest().createInstance(CreateInstanceRequest
@@ -312,10 +312,10 @@ class ZenBpmTaskProcessingIT {
                         .withProcessInstanceKey(started.key()))
                 .items();
 
-        // the start marker is the first element behind the start event, so the start is refused
-        // before the task, where the delivery of the task was refused before the markers existed
+        // the start report holds the token at the start event, so the start is refused before the
+        // task, where the delivery of the task was refused before the start was reported
         assertAll(
-                () -> assertEquals("vanillabp__started__Start", incident
+                () -> assertEquals("Start", incident
                         .get("elementId")
                         .asText()),
                 () -> assertTrue(incident

@@ -16,7 +16,7 @@ import org.pbinitiative.zenbpmadapter.client.ZenBpmCommandRetry;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmErrors;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmRestClient;
 import org.pbinitiative.zenbpmadapter.client.api.JobFailure;
-import org.pbinitiative.zenbpmadapter.model.ZenBpmMarkerTasks;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmStartListeners;
 import org.pbinitiative.zenbpmadapter.observability.ZenBpmMetrics;
 
 import io.vanillabp.integration.adapter.spi.AggregateSyncMode;
@@ -27,14 +27,14 @@ import io.vanillabp.spi.service.BpmsStartTrigger;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Serves the job of a start marker, through which the adapter hears that a workflow started (see
- * decision 26 in the repository's DECISIONS.md): it tells the platform's core, which decides what
+ * Serves the job of a start listener, through which the adapter hears that a workflow started (see
+ * decision 70 in the repository's DECISIONS.md): it tells the platform's core, which decides what
  * the start is, and then lets the workflow go on. The {@link ZenBpmJobHandler} of the workflow
  * module hands it the job, inside the module's drain and under the renewal of the job's lock.
  * <ul>
  * <li><b>The workflow carries a name</b>, its business key or the variable of the aggregate's id,
  * and an aggregate of that id exists: the application started it, or this is a second delivery of
- * the marker. Nothing is built, and the job is completed without writing anything, so the
+ * the start report. Nothing is built, and the job is completed without writing anything, so the
  * application's own start costs one job and one transaction.</li>
  * <li><b>The workflow carries no name</b>: a timer or a message started it, or somebody started it
  * past VanillaBP. The application's <code>&#64;WorkflowStartedByBpms</code> method builds the
@@ -48,11 +48,11 @@ import lombok.extern.slf4j.Slf4j;
  * DECISIONS.md.</li>
  * </ul>
  * In every case but the refusal the core writes the start row with the key of the instance, so a
- * later operation on the aggregate finds the workflow through it. The instance of a marker's job
- * is the workflow's root, because a marker is written into the process itself and never into a
- * sub-process. A crash after the aggregate's commit and before its id reached the instance lets the
- * next delivery build a second aggregate, unless the application's id is deterministic; the
- * Camunda 8 adapter has the same window. So does a next delivery whose read of the instance a node
+ * later operation on the aggregate finds the workflow through it. The instance of a start
+ * listener's job is the workflow's root, because a listener is written on the start events of the
+ * process itself and never on those of a sub-process. A crash after the aggregate's commit and
+ * before its id reached the instance lets the next delivery build a second aggregate, unless the
+ * application's id is deterministic; the Camunda 8 adapter has the same window. So does a next delivery whose read of the instance a node
  * answers which lags behind and has not seen the update yet, see decision 46 in the repository's
  * DECISIONS.md.
  */
@@ -92,11 +92,11 @@ final class ZenBpmBpmsInitiatedStartHandler {
     }
 
     /**
-     * Serves one delivery of a start marker's job, on a handler thread.
+     * Serves one delivery of a start listener's job, on a handler thread.
      *
      * @param received The job as the job stream received it
      * @param facts The facts of the job's instance
-     * @param process The claimed process the marker belongs to
+     * @param process The claimed process the start listener belongs to
      * @param retry What repeats a command which failed for a moment, within the job's lock
      * @param stopping Whether the workflow module shuts down
      */
@@ -143,7 +143,7 @@ final class ZenBpmBpmsInitiatedStartHandler {
     }
 
     // the instance carries the id where the application started it, or where an earlier delivery
-    // of this marker wrote it; the variables are the job's with the id the instance holds now
+    // of this start report wrote it; the variables are the job's with the id the instance holds now
     private static boolean carriesTheName(
         final Map<String, Object> variables,
         final BpmsInitiatedStartResult result
@@ -173,10 +173,12 @@ final class ZenBpmBpmsInitiatedStartHandler {
             if (!ZenBpmErrors.variablesFoundTheInstanceEnded(e)) {
                 throw e;
             }
-            log.warn("""
-                    ZenBPM[{}]: the workflow of instance {} (start event '{}') ended or was cancelled while its \
-                    start was reported, so its marker is not completed. Workflow aggregate '{}' is committed: this \
-                    is what at-least-once delivery leaves over.""", adapterId, instanceKey, start.getStartEventId(),
+            log.warn(
+                    """
+                            ZenBPM[{}]: the workflow of instance {} (start event '{}') ended or was cancelled while its \
+                            start was reported, so its start report is not completed. Workflow aggregate '{}' is committed: this \
+                            is what at-least-once delivery leaves over.""",
+                    adapterId, instanceKey, start.getStartEventId(),
                     result.workflowAggregateId());
             return false;
         }
@@ -201,7 +203,7 @@ final class ZenBpmBpmsInitiatedStartHandler {
             return;
         }
         final var retryBackoff = retryBackoffs.retryBackoffFor(workflowModuleId, start.bpmnProcessId(),
-                ZenBpmMarkerTasks.START_MARKER_TASK);
+                ZenBpmStartListeners.START_REPORT_TASK);
         final var retriesLeft = Math.max(0, job.getRetries() - 1);
         final var message = "The start of the workflow at start event '%s' of process '%s' (workflow module '%s') failed: %s"
                 .formatted(start.getStartEventId(), start.bpmnProcessId(), workflowModuleId, thrownAsText(thrown));
@@ -268,13 +270,12 @@ final class ZenBpmBpmsInitiatedStartHandler {
         ) {
             final var job = received.job();
             this.adapterId = adapterId;
-            this.startEventId = ZenBpmMarkerTasks
-                    .startEventOf(job.getElementId())
-                    .orElse(job.getElementId());
+            // the job of a start listener stands on its start event
+            this.startEventId = job.getElementId();
             // a start event this boot's model does not hold belongs to an older version of the
             // process, and is taken for a plain one
             this.kind = process
-                    .startMarkers()
+                    .startReports()
                     .getOrDefault(startEventId, BpmsStartTrigger.Kind.NONE);
             // the job's variables are those of the instance when the job was created, so the id
             // an earlier delivery wrote is taken from the instance

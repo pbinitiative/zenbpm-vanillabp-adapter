@@ -277,6 +277,7 @@ final class ZenBpmWorkflowViewer {
             case "USER_TASK" -> WorkflowElementType.USER_TASK;
             case "BUSINESS_RULE_TASK" -> WorkflowElementType.BUSINESS_RULE_TASK;
             case "RECEIVE_TASK" -> WorkflowElementType.RECEIVE_TASK;
+            case "MANUAL_TASK" -> WorkflowElementType.MANUAL_TASK;
             case "CALL_ACTIVITY" -> WorkflowElementType.CALL_ACTIVITY;
             case "SUB_PROCESS" -> WorkflowElementType.SUB_PROCESS;
             case "SEQUENCE_FLOW" -> WorkflowElementType.SEQUENCE_FLOW;
@@ -424,17 +425,7 @@ final class ZenBpmWorkflowViewer {
                     subject);
             return Optional.empty();
         }
-        final Optional<ProcessInstanceRef> called;
-        try {
-            called = untilVisible(() -> rest.instance(key.getAsLong()), deadline);
-        } catch (final RuntimeException failure) {
-            if (ZenBpmKeys.isAKeyOfAPartitionTheEngineDoesNotHave(rest, key.getAsLong(), failure)) {
-                log.debug("ZenBPM[{}]: the history context '{}' of {} names a partition the engine does not have",
-                        adapterId, historyContext, subject);
-                return Optional.empty();
-            }
-            throw failure;
-        }
+        final var called = untilVisible(() -> rest.instance(key.getAsLong()), deadline);
         if (called.isEmpty()) {
             log.debug("ZenBPM[{}]: the engine holds no instance of the history context '{}' of {}", adapterId,
                     historyContext, subject);

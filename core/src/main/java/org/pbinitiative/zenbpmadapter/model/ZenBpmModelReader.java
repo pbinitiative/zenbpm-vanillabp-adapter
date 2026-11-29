@@ -198,6 +198,26 @@ public final class ZenBpmModelReader {
     }
 
     /**
+     * The execution listeners of an element: the elements <code>executionListener</code>, in any
+     * namespace, below the <code>executionListeners</code> of its own <code>extensionElements</code>,
+     * the place the engine reads them from.
+     *
+     * @param element The BPMN element
+     * @return The listeners, in the order of the file
+     */
+    static List<Element> executionListenersOf(final Element element) {
+        final var found = new ArrayList<Element>();
+        for (final var listeners : extensions(element, "executionListeners")) {
+            for (var child = listeners.getFirstChild(); child != null; child = child.getNextSibling()) {
+                if (child instanceof Element listener && "executionListener".equals(listener.getLocalName())) {
+                    found.add(listener);
+                }
+            }
+        }
+        return found;
+    }
+
+    /**
      * The first extension element of the given local name, see {@link #extensions}.
      *
      * @param element The BPMN element
@@ -699,8 +719,8 @@ public final class ZenBpmModelReader {
         // throws an error; the engine drops the mappings of every other end event
         private static boolean keepsInputMappings(final Element element) {
             return switch (element.getLocalName()) {
-                case "serviceTask", "userTask", "businessRuleTask", "sendTask", "receiveTask", "callActivity",
-                        "subProcess", "intermediateCatchEvent", "intermediateThrowEvent" ->
+                case "serviceTask", "userTask", "businessRuleTask", "sendTask", "receiveTask", "manualTask",
+                        "callActivity", "subProcess", "intermediateCatchEvent", "intermediateThrowEvent" ->
                     true;
                 case "endEvent" -> bpmnChild(element, MESSAGE_DEFINITION).isPresent() || bpmnChild(element,
                         "errorEventDefinition")

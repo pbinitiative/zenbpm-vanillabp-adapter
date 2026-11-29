@@ -169,7 +169,7 @@ class ZenBpmMetricsIT {
                 () -> assertEquals(ProcessInstanceRef.State.COMPLETED, ended.state()),
                 () -> assertTrue(receivedUntilThen >= 1, () -> Long.toString(receivedUntilThen)),
                 () -> assertEquals(receivedUntilThen - 1, completedUntilThen,
-                        "every job but the labelling left open, the start marker's, was completed"),
+                        "every job but the labelling left open, the start listener's, was completed"),
                 () -> assertEquals(whileOpen.since(ZenBpmMetrics.JOBS_RECEIVED), whileOpen.since(
                         ZenBpmMetrics.JOBS_COMPLETED),
                         "after the completion through the process service, only the jobs which came after it count: %s"
