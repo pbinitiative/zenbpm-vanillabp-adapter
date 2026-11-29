@@ -677,8 +677,43 @@ class ZenBpmRestClientTest {
 
         assertEquals(Optional.of(new JobRef(
                 4503599627370540L, "orders_order#ship", JobRef.State.ACTIVE, "Task_Ship", "SERVICE_TASK", 4503599627370539L, 4503599627370501L, "john.doe", Map
-                        .of("orderId", "order-1"), Instant.parse("2026-10-13T15:10:26Z"))),
+                        .of("orderId", "order-1"), Instant.parse("2026-10-13T15:10:26Z"), null)),
                 client.job(4503599627370540L));
+    }
+
+    @Test
+    @DisplayName("The job of a listener on a user task is read with its event type, and is no user task")
+    void theJobOfAListenerIsNoUserTask() {
+        engine.answers("GET", "/v1/jobs/1", 200, JOB
+                .replace("\"SERVICE_TASK\"", "\"USER_TASK\"")
+                .replace("\"elementType\"", "\"listenerEventType\": \"start\", \"elementType\""));
+
+        final var job = client
+                .job(1)
+                .orElseThrow();
+
+        assertAll(
+                () -> assertEquals("start", job.listenerEventType()),
+                () -> assertTrue(job.isOfAListener()),
+                () -> assertFalse(job.isAUserTask()));
+    }
+
+    @Test
+    @DisplayName("The job of a user task is one, and no listener's, also with an empty listener event type")
+    void theJobOfAUserTaskIsOne() {
+        engine.answers("GET", "/v1/jobs/1", 200, JOB.replace("\"SERVICE_TASK\"", "\"USER_TASK\""));
+
+        final var job = client
+                .job(1)
+                .orElseThrow();
+
+        final var withAnEmptyEventType = new JobRef(1, "t", JobRef.State.ACTIVE, "Approve", "USER_TASK", 2, 3, null, Map
+                .of(), Instant.EPOCH, "");
+        assertAll(
+                () -> assertTrue(job.isAUserTask()),
+                () -> assertFalse(job.isOfAListener()),
+                () -> assertTrue(withAnEmptyEventType.isAUserTask()),
+                () -> assertFalse(withAnEmptyEventType.isOfAListener()));
     }
 
     @ParameterizedTest(name = "{0} is {1}")

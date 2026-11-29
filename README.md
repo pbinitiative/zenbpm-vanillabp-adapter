@@ -67,9 +67,10 @@ No engine release contains the pinned commit yet. Moving the pin to an engine
 release is the maintainers' step before the adapter's first release, because a release refuses an
 engine pin which is no engine release, see [Releasing](#releasing).
 
-In a cluster, every engine node runs the pinned build before an application deploys. An older
-engine ignores the start listener the adapter writes into every model (decision 70), so a partition
-led by an older node would lose every start without a word; the adapter does not check it.
+In a cluster, every engine node runs the pinned build before an application deploys. An engine built
+before the execution listeners were merged (commit `1508d552`) ignores the start listener the
+adapter writes into every model (decision 70), so a partition led by such a node would lose every
+start without a word; the adapter does not check it.
 
 | Pinned |                                                 Value                                                 |
 |--------|-------------------------------------------------------------------------------------------------------|

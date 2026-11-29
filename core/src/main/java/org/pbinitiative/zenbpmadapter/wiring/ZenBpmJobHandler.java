@@ -386,6 +386,12 @@ public final class ZenBpmJobHandler {
                 starts.handle(received, facts, process, delivery.retry(), drain::isStopping);
                 return;
             }
+            if (!job
+                    .getListenerEventType()
+                    .isEmpty()) {
+                failAsAListener(received, facts, delivery);
+                return;
+            }
             if (endMarker) {
                 ends.handle(received, facts, process, idVariableNameOf(facts.scopedProcessId()), delivery.retry(),
                         drain::isStopping);
@@ -723,6 +729,28 @@ public final class ZenBpmJobHandler {
                         .job()
                         .getKey(),
                 delivery.taskDefinition(), workflowModuleId, message);
+        failWithoutRetries(received, message, delivery);
+    }
+
+    // a claimed process carries no listener of the model, so such a job comes from a definition
+    // deployed past this adapter whose listener shares its type with a task this module serves:
+    // a task method would take it for the task, and VanillaBP serves no listener
+    private void failAsAListener(
+        final ReceivedJob received,
+        final InstanceFacts facts,
+        final Delivery delivery
+    ) {
+        final var job = received.job();
+        final var message = """
+                Job %d of type '%s' is the job of the execution listener of eventType="%s" on element '%s' of \
+                process '%s', not of a task. Workflow module '%s' serves a task of that job type, but VanillaBP \
+                serves no listener of a model. Give the listener a type of its own and deploy the process again, \
+                then resolve this incident, or cancel the instance."""
+                .formatted(job.getKey(), job.getType(), job.getListenerEventType(), job.getElementId(), facts
+                        .scopedProcessId(), workflowModuleId);
+        log.warn(
+                "ZenBPM[{}]: job {} (task '{}' of workflow module '{}') is failed without retries, so an incident shows it: {}",
+                adapterId, job.getKey(), delivery.taskDefinition(), workflowModuleId, message);
         failWithoutRetries(received, message, delivery);
     }
 

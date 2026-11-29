@@ -291,8 +291,8 @@ final class ZenBpmDeclaredProcessWorkers {
                         typesOf(model.tasks(), taskTypes);
                         typesOf(model.userTasks(), userTaskTypes);
                         if (startsAreHeard) {
-                            // listeners and markers alike, see decision 70 in the repository's
-                            // DECISIONS.md
+                            // the listeners on the start events, see decision 70 in the
+                            // repository's DECISIONS.md
                             final var reporting = ZenBpmStartReports.of(model, startReportJobType);
                             model
                                     .startEvents()

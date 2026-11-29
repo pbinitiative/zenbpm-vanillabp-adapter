@@ -71,7 +71,7 @@ class ZenBpmMarkerTasksIT {
         configuration.setRestAddress(ENGINE.restAddress());
         rest = new ZenBpmRestClient("markers", configuration);
         final var model = read();
-        ZenBpmStartListeners.write(model, JOB_TYPE);
+        ZenBpmStartListeners.write("shop", model, JOB_TYPE);
         ZenBpmMarkerTasks.insertEndMarkers(model, END_JOB_TYPE);
         rest.deployBpmn(ZenBpmModelWriter.bytesOf(model));
     }

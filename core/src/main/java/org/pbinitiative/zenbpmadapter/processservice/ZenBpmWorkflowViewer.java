@@ -277,6 +277,7 @@ final class ZenBpmWorkflowViewer {
             case "USER_TASK" -> WorkflowElementType.USER_TASK;
             case "BUSINESS_RULE_TASK" -> WorkflowElementType.BUSINESS_RULE_TASK;
             case "RECEIVE_TASK" -> WorkflowElementType.RECEIVE_TASK;
+            case "MANUAL_TASK" -> WorkflowElementType.MANUAL_TASK;
             case "CALL_ACTIVITY" -> WorkflowElementType.CALL_ACTIVITY;
             case "SUB_PROCESS" -> WorkflowElementType.SUB_PROCESS;
             case "SEQUENCE_FLOW" -> WorkflowElementType.SEQUENCE_FLOW;

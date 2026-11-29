@@ -45,6 +45,7 @@ import org.pbinitiative.zenbpmadapter.model.ZenBpmModelWriter;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmMultiInstanceItems;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmScoping;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmStartListeners;
+import org.pbinitiative.zenbpmadapter.model.ZenBpmStartReports;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmTaskParameters;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmUnsupportedConstructs;
 import org.pbinitiative.zenbpmadapter.observability.ZenBpmMetrics;
@@ -562,9 +563,10 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
      * token; refuses a method which wants the item of an iteration whose element names none, see
      * {@link ZenBpmMultiInstanceItems}; carries the aggregate id to a process called on the same
      * aggregate from inside a multi-instance body, see {@link ZenBpmCallActivities}; writes a start
-     * marker behind every start event of a process which starts a workflow of its own, and an end
-     * marker in front of every end event of a process whose end the platform wants to hear about,
-     * see {@link ZenBpmMarkerTasks}; and remembers
+     * listener on every start event of a process which starts a workflow of its own, see
+     * {@link ZenBpmStartListeners}, and refuses one the model of any other process carries; writes
+     * an end marker in front of every end event of a process whose end the platform wants to hear
+     * about, see {@link ZenBpmMarkerTasks}; and remembers
      * what the start of the workflow processing and the lifecycle of a workflow need, the
      * <code>job-timeout</code> of each job type included, and the job type of each user task a
      * method serves, whose notifications are polled, see decision 12 in the repository's DECISIONS.md;
@@ -632,6 +634,9 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                 });
         final var scopedProcessId = scoping.scopedProcessId(workflowModuleId, bpmnProcessId, adapterId);
         final var reportsItsStart = reportsItsStart(workflowModuleId, bpmnProcessId);
+        if (!reportsItsStart) {
+            refuseAStartReportNobodyServes(workflowModuleId, filename, bpmnProcessId, scopedProcessId, model);
+        }
         final Map<String, BpmsStartTrigger.Kind> startReports = reportsItsStart ? writeTheStartReports(
                 workflowModuleId, bpmnProcessId, scopedProcessId, model, context) : Map.of();
         final var reportsItsEnd = reportsItsEnd(workflowModuleId, bpmnProcessId);
@@ -1065,7 +1070,7 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
         final ZenBpmProcessingContext context
     ) {
         final var jobType = ZenBpmStartListeners.jobTypeOf(scopedProcessId);
-        ZenBpmStartListeners.write(model, jobType);
+        ZenBpmStartListeners.write(workflowModuleId, model, jobType);
         if (!model
                 .messageStarts()
                 .isEmpty()) {
@@ -1079,6 +1084,29 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                 .startEvents()
                 .forEach(startEvent -> startReports.put(startEvent.elementId(), startEvent.kind()));
         return startReports;
+    }
+
+    // the check of the file let the adapter's own start listener pass, but only a process which
+    // starts a workflow of its own subscribes its type, which the core tells once the wiring is
+    // validated; anywhere else its job would wait for good
+    private static void refuseAStartReportNobodyServes(
+        final String workflowModuleId,
+        final String filename,
+        final String bpmnProcessId,
+        final String scopedProcessId,
+        final ZenBpmBpmnModel model
+    ) {
+        final var startEvents = ZenBpmStartReports.of(model, ZenBpmStartListeners.jobTypeOf(scopedProcessId));
+        if (startEvents.isEmpty()) {
+            return;
+        }
+        throw new IllegalStateException("""
+                BPMN file '%s' of workflow module '%s': the start events %s of process '%s' carry the execution \
+                listener of type '%s', through which VanillaBP hears that a workflow started. The process starts \
+                no workflow of its own here, as one another process calls, so nothing serves that listener and \
+                its job would wait for good. Take the listener out of the model."""
+                .formatted(filename, workflowModuleId, startEvents, bpmnProcessId, ZenBpmStartListeners.jobTypeOf(
+                        scopedProcessId)));
     }
 
     // see decision 52 in the repository's DECISIONS.md: asked once the wiring of the process was

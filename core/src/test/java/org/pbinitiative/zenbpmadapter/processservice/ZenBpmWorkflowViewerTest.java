@@ -1000,6 +1000,7 @@ class ZenBpmWorkflowViewerTest {
                 Arguments.of("USER_TASK", WorkflowElementType.USER_TASK),
                 Arguments.of("BUSINESS_RULE_TASK", WorkflowElementType.BUSINESS_RULE_TASK),
                 Arguments.of("RECEIVE_TASK", WorkflowElementType.RECEIVE_TASK),
+                Arguments.of("MANUAL_TASK", WorkflowElementType.MANUAL_TASK),
                 Arguments.of("CALL_ACTIVITY", WorkflowElementType.CALL_ACTIVITY),
                 Arguments.of("SUB_PROCESS", WorkflowElementType.SUB_PROCESS),
                 Arguments.of("SEQUENCE_FLOW", WorkflowElementType.SEQUENCE_FLOW),

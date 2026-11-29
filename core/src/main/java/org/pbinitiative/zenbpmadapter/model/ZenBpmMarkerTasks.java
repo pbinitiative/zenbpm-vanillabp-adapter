@@ -41,9 +41,9 @@ import org.w3c.dom.Node;
  * model without a shape for the event gets no shape for its marker either.
  * <p>
  * The ids of what is written start with {@value #RESERVED_PREFIX}, and an element of such an id is
- * never written twice, so a model which carries its markers already is left as it is. Why the
- * markers are written while wiring, under a job type which names the process, and why they are drawn
- * this way, is decision 44 in the repository's DECISIONS.md.
+ * never written twice, so a model which carries its markers already is left as it is. Why the end
+ * markers are written while wiring, under a job type which names the process, and why they are
+ * drawn this way, is decision 52 in the repository's DECISIONS.md.
  */
 public final class ZenBpmMarkerTasks {
 
@@ -147,6 +147,43 @@ public final class ZenBpmMarkerTasks {
             }
         }
         return endMarkers;
+    }
+
+    static Element reference(
+        final Element sibling,
+        final String localName,
+        final String flowId
+    ) {
+        final var reference = bpmnElement(sibling, localName);
+        reference.setTextContent(flowId);
+        return reference;
+    }
+
+    // where the schema puts an outgoing reference: behind the documentation, the extension
+    // elements and the other references, in front of the event definitions
+    static Node firstChildBehindTheReferences(final Element event) {
+        for (var child = event.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (child instanceof Element element && !(ZenBpmModelReader.BPMN.equals(element.getNamespaceURI()) && List
+                    .of("documentation", "extensionElements", "incoming", "outgoing")
+                    .contains(element.getLocalName()))) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    static List<Element> bpmnChildren(
+        final Element parent,
+        final String localName
+    ) {
+        final var children = new ArrayList<Element>();
+        for (var child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (child instanceof Element element && ZenBpmModelReader.BPMN.equals(element
+                    .getNamespaceURI()) && localName.equals(element.getLocalName())) {
+                children.add(element);
+            }
+        }
+        return children;
     }
 
     // the marker takes over the flows leading to the event, those the engine follows (the targets of
@@ -284,43 +321,6 @@ public final class ZenBpmMarkerTasks {
         return sibling
                 .getOwnerDocument()
                 .createElementNS(ZenBpmModelReader.BPMN, qualified(sibling.getPrefix(), localName));
-    }
-
-    private static Element reference(
-        final Element sibling,
-        final String localName,
-        final String flowId
-    ) {
-        final var reference = bpmnElement(sibling, localName);
-        reference.setTextContent(flowId);
-        return reference;
-    }
-
-    // where the schema puts an outgoing reference: behind the documentation, the extension
-    // elements and the other references, in front of the event definitions
-    private static Node firstChildBehindTheReferences(final Element event) {
-        for (var child = event.getFirstChild(); child != null; child = child.getNextSibling()) {
-            if (child instanceof Element element && !(ZenBpmModelReader.BPMN.equals(element.getNamespaceURI()) && List
-                    .of("documentation", "extensionElements", "incoming", "outgoing")
-                    .contains(element.getLocalName()))) {
-                return child;
-            }
-        }
-        return null;
-    }
-
-    private static List<Element> bpmnChildren(
-        final Element parent,
-        final String localName
-    ) {
-        final var children = new ArrayList<Element>();
-        for (var child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
-            if (child instanceof Element element && ZenBpmModelReader.BPMN.equals(element
-                    .getNamespaceURI()) && localName.equals(element.getLocalName())) {
-                children.add(element);
-            }
-        }
-        return children;
     }
 
     private static Optional<Element> firstChild(

@@ -719,8 +719,8 @@ public final class ZenBpmModelReader {
         // throws an error; the engine drops the mappings of every other end event
         private static boolean keepsInputMappings(final Element element) {
             return switch (element.getLocalName()) {
-                case "serviceTask", "userTask", "businessRuleTask", "sendTask", "receiveTask", "callActivity",
-                        "subProcess", "intermediateCatchEvent", "intermediateThrowEvent" ->
+                case "serviceTask", "userTask", "businessRuleTask", "sendTask", "receiveTask", "manualTask",
+                        "callActivity", "subProcess", "intermediateCatchEvent", "intermediateThrowEvent" ->
                     true;
                 case "endEvent" -> bpmnChild(element, MESSAGE_DEFINITION).isPresent() || bpmnChild(element,
                         "errorEventDefinition")

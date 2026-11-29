@@ -2174,19 +2174,30 @@ the start event only once the job is completed. That is what the start marker of
 for, without an element in the model. So a claimed process which starts a workflow of its own gets
 `<zenbpm:executionListener eventType="end" type="vanillabp__started__<scoped process id>"/>` in the
 `executionListeners` of each start event of the process itself, written while wiring as decision 44
-writes the markers, and nothing else: no element, no flow and no shape
-(`ZenBpmStartListenersTest`, `ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`).
+wrote the markers, and nothing else: no element, no flow and no shape
+(`ZenBpmStartListenersTest`, `ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`). The
+engine follows the `outgoing` references of an element and refuses a listener on one without any.
+So a start event which names its flows only through their `sourceRef` gets an `outgoing` reference
+for each, and one which no flow leaves is refused with a message of the adapter's own
+(`ZenBpmStartListenersTest#aStartEventNoFlowLeavesIsRefused`).
 
 The job type names the process, `vanillabp__started__<scoped process id>`, and the configuration
 name of the start report for `job-timeout` and `retry-backoff` is `vanillabp__started`. Every place
 which asks whether a model reports its start asks `ZenBpmStartReports`. The handler takes the start
-event from the job's element, which for a listener is the start event itself. The engine ignores
-the variables a listener job is completed with, so the name of the workflow is still written with
-`PATCH` before the completion (decision 46). A start event which carries the listener gets no
-second, so a model wired twice is written once.
+event from the job's element, which for a listener is the start event itself. The adapter completes
+the job without variables, and writes the name of the workflow with `PATCH` before, for the reasons
+of decisions 7 and 46. They do not depend on what the engine does with a completion's variables. It
+writes those of an `end` listener into the instance
+(`ZenBpmBpmsInitiatedStartHandlerTest#theAggregateTheApplicationBuiltNamesTheWorkflow`). A start
+event which carries the listener gets no second, so a model wired twice is written once. The engine
+drops the whitespace around a listener's type, and so does every place of the adapter which compares
+one. Only a process which starts a workflow of its own subscribes the type, so the listener in the
+model of a process another process calls is refused when the process is wired.
 
-No version of the adapter with start markers was ever released, so the adapter knows no start
-marker at all: a model with one is not served, and nothing reads one.
+No version of the adapter with start markers was ever released, so the adapter writes no start
+marker and reads none. A version a snapshot of the adapter deployed with markers still hands out
+their jobs under the start report's type. The handler serves such a job as a start, with the
+marker's id as the start event and the kind of a none start event.
 
 Decisions 25, 28, 45, 46, 47 and 48 name "the marker" as the mechanism of a start. Each of them reads
 "the start report" from now on and holds unchanged otherwise: the engine stops at the listener's job
@@ -2198,12 +2209,21 @@ in the history and in zenbpm-ui, and an incident of the report stands on the sta
 
 Keeping the markers behind a key was considered and rejected: two shapes of the model would double
 every test of the start. A process a workflow service claims may bring no execution listener of its
-own, on a start event or anywhere else the engine runs one. Nothing of the application serves it, so
-a workflow would wait at its job for good (`ZenBpmUnsupportedConstructs`). A process nobody claims
-keeps every listener the engine runs, because whoever starts it serves its listeners. An engine
-older than the pin ignores the listener and would lose every start without a word, so the pinned
-engine runs on every node of the cluster before the application deploys (decision 15, README,
-"Supported engine version"); the adapter does not check it.
+own wherever the engine runs one, on a start event or on a task. Nothing of the application serves
+it, so a workflow would wait at its job for good (`ZenBpmUnsupportedConstructs`). This departs from
+the platform's `ADAPTER-AUTHORS.md`, which hands such a listener to `validateTaskWiring` and lets
+`implemented-externally=true` exempt it: here a marking does not let it pass, and the message says
+so. A listener on the process element itself passes, because the engine never runs it. A process
+nobody claims keeps every listener the engine runs, because whoever starts it serves its listeners.
+A listener's job is never taken for a task: neither the user-task poller nor a completion, a
+cancellation or a probe takes one, and the job stream fails one which shares its type with a task
+(`ZenBpmTaskOutcomesTest#theJobOfAListenerIsNoTask`,
+`ZenBpmJobHandlerTest#theJobOfAListenerIsNeverHandedToATaskMethod`).
+
+An engine built before the listeners were merged (commit `1508d552`) ignores the listener and would
+lose every start without a word, so the pinned engine runs on every node of the cluster before the
+application deploys (decision 15, README, "Supported engine version"); the adapter does not check
+it.
 
 ### 71. On Spring Boot the adapter itself makes a section written as `{}` keep its keys
 

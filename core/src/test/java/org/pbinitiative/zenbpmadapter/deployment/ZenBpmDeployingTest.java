@@ -566,12 +566,16 @@ class ZenBpmDeployingTest {
                     TestWiring.claiming("Order"));
             deploymentService.setStartupReport(report);
             deploymentService.deployResources("shop", prepared(deploymentService, ORDER.replace(
-                    "<bpmn:process id=\"Order\" isExecutable=\"true\">", """
+                    "<bpmn:process id=\"Order\" isExecutable=\"true\">",
+                    """
                             <bpmn:message id="Message_Ordered" name="ordered" />
                             <bpmn:process id="Order" isExecutable="true">
                               <bpmn:startEvent id="Ordered">
+                                <bpmn:outgoing>Ordered_Leaving</bpmn:outgoing>
                                 <bpmn:messageEventDefinition messageRef="Message_Ordered" />
-                              </bpmn:startEvent>""")));
+                              </bpmn:startEvent>
+                              <bpmn:endEvent id="Ordered_Done" />
+                              <bpmn:sequenceFlow id="Ordered_Leaving" sourceRef="Ordered" targetRef="Ordered_Done" />""")));
         }
 
         final var named = "INFO  o.p.z.d.ZenBpmDeploymentService - ZenBPM[orders]: workflow module 'shop' has processes a message starts: 'Order'. vanillabp.adapters.orders.message-start-lookup is '%s': "

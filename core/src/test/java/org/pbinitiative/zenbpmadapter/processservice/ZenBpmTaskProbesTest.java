@@ -112,6 +112,23 @@ class ZenBpmTaskProbesTest {
     }
 
     @Test
+    @DisplayName("The job of an execution listener is unknown to both probes without reading its instance, also a listener on a user task and the adapter's own start report")
+    void theJobOfAListenerIsUnknown() {
+        engine.answers("GET", JOB_PATH, 200, userTaskJob("active").replace("\"elementType\"",
+                "\"listenerEventType\": \"start\", \"elementType\""));
+        final var userTask = processService.awarenessOfUserTask(SCOPE, "order-1", String.valueOf(JOB));
+        engine.answers("GET", JOB_PATH, 200, job("active")
+                .replace("\"SERVICE_TASK\"", "\"START_EVENT\"")
+                .replace("\"elementType\"", "\"listenerEventType\": \"end\", \"elementType\""));
+        final var task = processService.awarenessOfTask(SCOPE, "order-1", String.valueOf(JOB));
+
+        assertAll(
+                () -> assertEquals(WorkflowAwareness.UNKNOWN_TO_BPMS, userTask),
+                () -> assertEquals(WorkflowAwareness.UNKNOWN_TO_BPMS, task),
+                () -> assertEquals(List.of("GET %s".formatted(JOB_PATH), "GET %s".formatted(JOB_PATH)), requests()));
+    }
+
+    @Test
     @DisplayName("A job of a process outside the scope is unknown")
     void aJobOutsideTheScopeIsUnknown() {
         engine.answers("GET", JOB_PATH, 200, job("active"));

@@ -6,6 +6,7 @@ package org.pbinitiative.zenbpmadapter.model;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -16,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 import org.junit.jupiter.api.DisplayName;
@@ -40,7 +42,7 @@ class ZenBpmStartListenersTest {
     void aListenerStandsOnEveryStartEventOfTheProcessItself() {
         final var model = read();
 
-        ZenBpmStartListeners.write(model, JOB_TYPE);
+        ZenBpmStartListeners.write("shop", model, JOB_TYPE);
 
         final var elements = ZenBpmInputMappings.elementsById(model.document());
         assertAll(
@@ -61,7 +63,7 @@ class ZenBpmStartListenersTest {
     void nothingButTheStartsOfTheProcessItselfGetsAListener() {
         final var model = read();
 
-        ZenBpmStartListeners.write(model, JOB_TYPE);
+        ZenBpmStartListeners.write("shop", model, JOB_TYPE);
 
         assertAll(
                 () -> assertTrue(ZenBpmModelReader
@@ -82,7 +84,7 @@ class ZenBpmStartListenersTest {
         final var model = read();
         final var before = everythingButTheListeners(read().document());
 
-        ZenBpmStartListeners.write(model, JOB_TYPE);
+        ZenBpmStartListeners.write("shop", model, JOB_TYPE);
 
         assertEquals(before, everythingButTheListeners(model.document()));
     }
@@ -92,8 +94,8 @@ class ZenBpmStartListenersTest {
     void aSecondWritingWritesNothing() {
         final var model = read();
 
-        ZenBpmStartListeners.write(model, JOB_TYPE);
-        ZenBpmStartListeners.write(model, JOB_TYPE);
+        ZenBpmStartListeners.write("shop", model, JOB_TYPE);
+        ZenBpmStartListeners.write("shop", model, JOB_TYPE);
 
         assertEquals(Map.of("ByMessage", List.of("end "
                 + JOB_TYPE), "ByTimer", List.of(
@@ -118,12 +120,15 @@ class ZenBpmStartListenersTest {
                           <zenbpm:executionListener eventType="start" type="%s" />
                         </zenbpm:executionListeners>
                       </bpmn:extensionElements>
+                      <bpmn:outgoing>Leaving</bpmn:outgoing>
                     </bpmn:startEvent>
+                    <bpmn:endEvent id="Done" />
+                    <bpmn:sequenceFlow id="Leaving" sourceRef="Plain" targetRef="Done" />
                   </bpmn:process>
                 </bpmn:definitions>
                 """.formatted(JOB_TYPE));
 
-        ZenBpmStartListeners.write(model, JOB_TYPE);
+        ZenBpmStartListeners.write("shop", model, JOB_TYPE);
 
         assertEquals(Map.of("Plain", List.of("start "
                 + JOB_TYPE,
@@ -140,12 +145,14 @@ class ZenBpmStartListenersTest {
                 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
                     xmlns:zen="http://zenbpm.pbinitiative.org/1.0" id="unprefixed">
                   <process id="Orders" isExecutable="true">
-                    <startEvent id="Plain" />
+                    <startEvent id="Plain"><outgoing>Leaving</outgoing></startEvent>
+                    <endEvent id="Done" />
+                    <sequenceFlow id="Leaving" sourceRef="Plain" targetRef="Done" />
                   </process>
                 </definitions>
                 """);
 
-        ZenBpmStartListeners.write(model, JOB_TYPE);
+        ZenBpmStartListeners.write("shop", model, JOB_TYPE);
 
         final var written = new String(ZenBpmModelWriter.bytesOf(model), StandardCharsets.UTF_8);
         assertTrue(written.contains(
@@ -153,6 +160,92 @@ class ZenBpmStartListenersTest {
                         <extensionElements><zen:executionListeners><zen:executionListener eventType="end" type="%s"/></zen:executionListeners></extensionElements>"""
                         .formatted(JOB_TYPE)),
                 written);
+    }
+
+    @Test
+    @DisplayName("A start event which names its flows only through their sourceRef gets an outgoing reference for each, which the engine follows, and nothing else changes")
+    void aStartEventGetsTheOutgoingReferencesItLacks() {
+        final var model = inline("""
+                <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="sourceRefOnly">
+                  <bpmn:process id="Orders" isExecutable="true">
+                    <bpmn:startEvent id="Plain">
+                      <bpmn:messageEventDefinition />
+                    </bpmn:startEvent>
+                    <bpmn:endEvent id="Done" />
+                    <bpmn:endEvent id="AlsoDone" />
+                    <bpmn:sequenceFlow id="First" sourceRef="Plain" targetRef="Done" />
+                    <bpmn:sequenceFlow id="Second" sourceRef="Plain" targetRef="AlsoDone" />
+                  </bpmn:process>
+                </bpmn:definitions>
+                """);
+
+        ZenBpmStartListeners.write("shop", model, JOB_TYPE);
+
+        final var plain = ZenBpmInputMappings
+                .elementsById(model.document())
+                .get("Plain");
+        assertAll(
+                () -> assertEquals(List.of("extensionElements", "outgoing", "outgoing", "messageEventDefinition"),
+                        children(plain)),
+                () -> assertEquals(List.of("First", "Second"), ZenBpmMarkerTasks
+                        .bpmnChildren(plain, "outgoing")
+                        .stream()
+                        .map(Element::getTextContent)
+                        .toList()));
+    }
+
+    @Test
+    @DisplayName("A start event no sequence flow leaves is refused, naming file, workflow module, start event, process and the fix, because the engine refuses the listener there")
+    void aStartEventNoFlowLeavesIsRefused() {
+        final var model = inline("""
+                <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="lonely">
+                  <bpmn:process id="Orders" isExecutable="true">
+                    <bpmn:startEvent id="Unused" />
+                  </bpmn:process>
+                </bpmn:definitions>
+                """);
+
+        final var failure = assertThrows(IllegalStateException.class, () -> ZenBpmStartListeners.write("shop",
+                model, JOB_TYPE));
+
+        assertEquals("""
+                BPMN file 'inline.bpmn' of workflow module 'shop': start event 'Unused' of process 'Orders' has no \
+                sequence flow leaving it. VanillaBP hears that a workflow started through an execution listener on \
+                every start event of the process, and the engine refuses a listener on an element without an \
+                outgoing sequence flow. Lead a sequence flow from the start event, or take the start event out of \
+                the model.""", failure.getMessage());
+    }
+
+    @Test
+    @DisplayName("A start event whose listener names the job type with whitespace around it, which the engine drops, gets no second one")
+    void aPaddedTypeIsTheSameType() {
+        final var model = inline("""
+                <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                    xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="padded">
+                  <bpmn:process id="Orders" isExecutable="true">
+                    <bpmn:startEvent id="Plain">
+                      <bpmn:extensionElements>
+                        <zenbpm:executionListeners>
+                          <zenbpm:executionListener eventType="end" type=" %s " />
+                        </zenbpm:executionListeners>
+                      </bpmn:extensionElements>
+                      <bpmn:outgoing>Leaving</bpmn:outgoing>
+                    </bpmn:startEvent>
+                    <bpmn:endEvent id="Done" />
+                    <bpmn:sequenceFlow id="Leaving" sourceRef="Plain" targetRef="Done" />
+                  </bpmn:process>
+                </bpmn:definitions>
+                """.formatted(JOB_TYPE));
+
+        ZenBpmStartListeners.write("shop", model, JOB_TYPE);
+
+        assertAll(
+                () -> assertEquals(1, ZenBpmModelReader
+                        .executionListenersOf(ZenBpmInputMappings
+                                .elementsById(model.document())
+                                .get("Plain"))
+                        .size()),
+                () -> assertEquals(Set.of("Plain"), ZenBpmStartReports.of(model, JOB_TYPE)));
     }
 
     // every element of the document by its path, with its attributes, leaving out the listeners

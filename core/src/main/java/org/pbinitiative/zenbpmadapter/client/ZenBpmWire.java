@@ -133,7 +133,8 @@ final class ZenBpmWire {
         @JsonProperty(required = true) String state,
         @JsonProperty(required = true) String createdAt,
         @JsonProperty(required = true) Map<String, Object> inputVariables,
-        String assignee
+        String assignee,
+        String listenerEventType
     ) {
     }
 

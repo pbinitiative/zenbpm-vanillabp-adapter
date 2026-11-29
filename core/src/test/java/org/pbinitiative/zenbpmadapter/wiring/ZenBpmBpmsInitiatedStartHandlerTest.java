@@ -103,6 +103,9 @@ class ZenBpmBpmsInitiatedStartHandlerTest {
                         .bodiesOf("PATCH", "/v1/process-instances/100/variables")
                         .getFirst()
                         .contains("\"status\":\"new\"")),
+                // the engine writes what an end listener's job is completed with into the
+                // instance, so the completion carries nothing: the name is written before
+                () -> assertEquals(List.of("{}"), jobs.bodiesOf("POST", "/v1/jobs/42/complete")),
                 () -> assertEquals(1, jobs.counted(ZenBpmMetrics.JOBS_COMPLETED)),
                 () -> assertEquals(0, jobs.counted(ZenBpmMetrics.JOBS_FAILED)));
     }

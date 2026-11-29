@@ -7,15 +7,25 @@
   <bpmn:message id="Message_Unnamed" />
   <bpmn:process id="Orders" isExecutable="true">
     <bpmn:startEvent id="WithoutReference">
+      <bpmn:outgoing>WithoutReference_Flow</bpmn:outgoing>
       <bpmn:messageEventDefinition id="WithoutReference_Definition" />
     </bpmn:startEvent>
     <bpmn:startEvent id="WithoutName">
+      <bpmn:outgoing>WithoutName_Flow</bpmn:outgoing>
       <bpmn:messageEventDefinition id="WithoutName_Definition" messageRef="Message_Unnamed" />
     </bpmn:startEvent>
     <bpmn:startEvent id="ToNowhere">
+      <bpmn:outgoing>ToNowhere_Flow</bpmn:outgoing>
       <bpmn:messageEventDefinition id="ToNowhere_Definition" messageRef="Message_Missing" />
     </bpmn:startEvent>
-    <bpmn:endEvent id="Done" />
+    <bpmn:endEvent id="Done">
+      <bpmn:incoming>WithoutReference_Flow</bpmn:incoming>
+      <bpmn:incoming>WithoutName_Flow</bpmn:incoming>
+      <bpmn:incoming>ToNowhere_Flow</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="WithoutReference_Flow" sourceRef="WithoutReference" targetRef="Done" />
+    <bpmn:sequenceFlow id="WithoutName_Flow" sourceRef="WithoutName" targetRef="Done" />
+    <bpmn:sequenceFlow id="ToNowhere_Flow" sourceRef="ToNowhere" targetRef="Done" />
   </bpmn:process>
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
     <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Orders">
@@ -31,6 +41,24 @@
       <bpmndi:BPMNShape id="Done_di" bpmnElement="Done">
         <dc:Bounds x="448" y="80" width="36" height="36" />
       </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="WithoutReference_Flow_di" bpmnElement="WithoutReference_Flow">
+        <di:waypoint x="178" y="116" />
+        <di:waypoint x="178" y="150" />
+        <di:waypoint x="466" y="150" />
+        <di:waypoint x="466" y="116" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="WithoutName_Flow_di" bpmnElement="WithoutName_Flow">
+        <di:waypoint x="274" y="116" />
+        <di:waypoint x="274" y="150" />
+        <di:waypoint x="466" y="150" />
+        <di:waypoint x="466" y="116" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="ToNowhere_Flow_di" bpmnElement="ToNowhere_Flow">
+        <di:waypoint x="370" y="116" />
+        <di:waypoint x="370" y="150" />
+        <di:waypoint x="466" y="150" />
+        <di:waypoint x="466" y="116" />
+      </bpmndi:BPMNEdge>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>
 </bpmn:definitions>

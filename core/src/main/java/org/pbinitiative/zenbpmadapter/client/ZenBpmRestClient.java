@@ -930,7 +930,8 @@ public class ZenBpmRestClient implements AutoCloseable {
         final var assignee = job.assignee();
         final var inputVariables = variables(job.inputVariables());
         final var createdAt = Instant.parse(job.createdAt());
-        return new JobRef(key, type, state, elementId, elementType, elementInstanceKey, instanceKey, assignee, inputVariables, createdAt);
+        final var listenerEventType = job.listenerEventType();
+        return new JobRef(key, type, state, elementId, elementType, elementInstanceKey, instanceKey, assignee, inputVariables, createdAt, listenerEventType);
     }
 
     private static JobRef.State jobState(final String state) {

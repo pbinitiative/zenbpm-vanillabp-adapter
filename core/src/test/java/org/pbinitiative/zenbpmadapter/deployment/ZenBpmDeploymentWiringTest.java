@@ -289,7 +289,9 @@ class ZenBpmDeploymentWiringTest {
         wire(deploymentService, "order.bpmn", """
                 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="order">
                   <bpmn:process id="Order" isExecutable="true">
-                    <bpmn:startEvent id="Start" />
+                    <bpmn:startEvent id="Start"><bpmn:outgoing>Leaving</bpmn:outgoing></bpmn:startEvent>
+                    <bpmn:endEvent id="Done" />
+                    <bpmn:sequenceFlow id="Leaving" sourceRef="Start" targetRef="Done" />
                   </bpmn:process>
                 </bpmn:definitions>
                 """, "Order");
@@ -729,6 +731,45 @@ class ZenBpmDeploymentWiringTest {
                         .toList()),
                 () -> assertEquals(List.of(), idsWritten(nobodys)),
                 () -> assertEquals(List.of(), startListenersWritten(nobodys)));
+    }
+
+    @Test
+    @DisplayName("A called process whose model carries the adapter's own start listener already is refused at wiring, because only a process which starts a workflow of its own subscribes that type")
+    void aStartListenerNobodySubscribesIsRefused() {
+        final var deploymentService = deploymentService(TestCollaborators.of(ADAPTER_ID, TestScoping.of(
+                NameClashAvoidance.NONE),
+                TestWiring
+                        .claiming("Orders")
+                        .wiring(),
+                TestStarts
+                        .everyProcessStartingAWorkflow()
+                        .called("Orders")));
+
+        final var failure = assertThrows(IllegalStateException.class, () -> wire(deploymentService, "called.bpmn",
+                """
+                        <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                            xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="called">
+                          <bpmn:process id="Orders" isExecutable="true">
+                            <bpmn:startEvent id="Begin">
+                              <bpmn:extensionElements>
+                                <zenbpm:executionListeners>
+                                  <zenbpm:executionListener eventType="end" type="vanillabp__started__Orders" />
+                                </zenbpm:executionListeners>
+                              </bpmn:extensionElements>
+                              <bpmn:outgoing>Leaving</bpmn:outgoing>
+                            </bpmn:startEvent>
+                            <bpmn:endEvent id="Done" />
+                            <bpmn:sequenceFlow id="Leaving" sourceRef="Begin" targetRef="Done" />
+                          </bpmn:process>
+                        </bpmn:definitions>
+                        """, "Orders"));
+
+        assertEquals("""
+                BPMN file 'called.bpmn' of workflow module 'shop': the start events [Begin] of process 'Orders' carry \
+                the execution listener of type 'vanillabp__started__Orders', through which VanillaBP hears that a \
+                workflow started. The process starts no workflow of its own here, as one another process calls, so \
+                nothing serves that listener and its job would wait for good. Take the listener out of the model.""",
+                failure.getMessage());
     }
 
     @Test

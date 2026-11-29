@@ -8,7 +8,6 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.function.Predicate;
 
-import org.w3c.dom.Element;
 
 /**
  * Which start events of a model, as the engine holds it or as this start deploys it, report the
@@ -57,19 +56,11 @@ public final class ZenBpmStartReports {
             if (ZenBpmModelReader
                     .executionListenersOf(elements.get(startEvent.elementId()))
                     .stream()
-                    .anyMatch(listener -> isAStartReport(listener, type))) {
+                    .anyMatch(listener -> ZenBpmStartListeners.isAStartReport(listener, type))) {
                 reporting.add(startEvent.elementId());
             }
         }
         return reporting;
-    }
-
-    private static boolean isAStartReport(
-        final Element listener,
-        final Predicate<String> type
-    ) {
-        return ZenBpmStartListeners.EVENT_TYPE.equals(listener.getAttribute("eventType")) && type.test(listener
-                .getAttribute("type"));
     }
 
 }

@@ -463,7 +463,7 @@ public final class ZenBpmProcessingContext {
         }
 
         /**
-         * The job type of the process's start reports, listeners and markers alike.
+         * The job type of the process's start reports, the listeners on its start events.
          *
          * @return The job type as the engine knows it, empty where the model reports the start of no
          *         start event

@@ -387,6 +387,51 @@ class ZenBpmTaskOutcomesTest {
                 () -> assertEquals(List.of("GET %s".formatted(JOB_PATH)), requests()));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+            "COMPLETE_TASK", "CANCEL_TASK", "COMPLETE_USER_TASK", "CANCEL_USER_TASK"
+    })
+    @DisplayName("The job of an execution listener is no task of either kind, also on a user task, naming the listener, and its instance is not read")
+    void theJobOfAListenerIsNoTask(
+        final String operation,
+        final CapturedOutput output
+    ) {
+        engine.answers("GET", JOB_PATH, 200, listenerJob("USER_TASK", "start"));
+
+        final var gone = assertThrows(TaskNotFoundException.class, () -> check(PhaseOperation.CORE_OPERATIONS
+                .stream()
+                .filter(candidate -> candidate
+                        .name()
+                        .equals(operation))
+                .findFirst()
+                .orElseThrow()));
+
+        final var word = operation.contains("USER_TASK") ? "user task" : "task";
+        assertAll(
+                () -> assertEquals(
+                        """
+                                ZenBPM adapter 'orders': there is no %s '%d': the engine holds a job under that key, but of the \
+                                execution listener of eventType="start" and type 'reserve-stock' on element 'Approve', which is \
+                                no task. So the transaction which %s it is rolled back. VanillaBP ends no job of a listener."""
+                                .formatted(word, JOB, operation.startsWith("COMPLETE") ? "completes" : "cancels"),
+                        gone
+                                .getMessage()),
+                () -> assertTrue(output
+                        .getAllOfThisTest()
+                        .contains("its job is one of an execution listener"), output::getAllOfThisTest),
+                () -> assertEquals(List.of("GET %s".formatted(JOB_PATH)), requests()));
+    }
+
+    @Test
+    @DisplayName("The adapter's own start report is no task either")
+    void theStartReportIsNoTask() {
+        engine.answers("GET", JOB_PATH, 200, listenerJob("START_EVENT", "end"));
+
+        assertAll(
+                () -> assertThrows(TaskNotFoundException.class, () -> check(PhaseOperation.COMPLETE_TASK)),
+                () -> assertThrows(TaskNotFoundException.class, () -> check(PhaseOperation.CANCEL_TASK)));
+    }
+
     @Test
     @DisplayName("A user task of a process the module serves under a declared id, such as the old id of a renamed process, passes the check")
     void aUserTaskOfADeclaredIdPassesTheCheck() {
@@ -661,6 +706,28 @@ class ZenBpmTaskOutcomesTest {
                 () -> assertTrue(output
                         .getOutOfThisTest()
                         .contains("is not cancelled: the engine holds it as %s".formatted(state)),
+                        output::getOutOfThisTest));
+    }
+
+    @Test
+    @DisplayName("Phase two of a key which names the job of a listener sends nothing, in a WARN naming the listener, so the outbox entry is done")
+    void phaseTwoOfAListenersJobSendsNothing(final CapturedOutput output) {
+        engine.answers("GET", JOB_PATH, 200, listenerJob("SERVICE_TASK", "end"));
+
+        for (final var operation : List.of(PhaseOperation.COMPLETE_TASK, PhaseOperation.CANCEL_TASK)) {
+            assertDoesNotThrow(() -> handler(operation).phaseTwo(request(String.valueOf(JOB), "withdrawn")));
+        }
+
+        assertAll(
+                () -> assertEquals(List.of(), commands()),
+                () -> assertTrue(output
+                        .getOutOfThisTest()
+                        .contains(
+                                """
+                                        ZenBPM[orders]: task %d of workflow aggregate 'order-1' is not completed: the job under \
+                                        that key is one of the execution listener of eventType="end" and type 'reserve-stock' on \
+                                        element 'Approve'"""
+                                        .formatted(JOB)),
                         output::getOutOfThisTest));
     }
 
@@ -977,6 +1044,18 @@ class ZenBpmTaskOutcomesTest {
                  "processInstanceKey": %d, "elementInstanceKey": 4503599627370599, "state": "%s",
                  "createdAt": "2026-10-17T10:00:00Z", "inputVariables": {}}""".formatted(JOB, JOB_TYPE, INSTANCE,
                 state);
+    }
+
+    // the active job of a listener of the given event type on an element of the given type
+    private static String listenerJob(
+        final String elementType,
+        final String listenerEventType
+    ) {
+        return """
+                {"key": %d, "elementId": "Approve", "type": "reserve-stock", "elementType": "%s",
+                 "listenerEventType": "%s", "processInstanceKey": %d, "elementInstanceKey": 4503599627370599,
+                 "state": "active", "createdAt": "2026-10-17T10:00:00Z", "inputVariables": {}}"""
+                .formatted(JOB, elementType, listenerEventType, INSTANCE);
     }
 
     private static String userTaskJob(final String state) {

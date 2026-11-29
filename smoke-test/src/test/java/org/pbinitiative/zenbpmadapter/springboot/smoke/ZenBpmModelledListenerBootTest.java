@@ -26,8 +26,8 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 /**
  * A claimed process whose model brings an execution listener of its own on its start event, booted
  * on Spring Boot: the start ends before anything is deployed, naming file, module, process and the
- * start event, because VanillaBP needs that place for the listener through which it hears that a
- * workflow started. The engine is a server standing in for ZenBPM.
+ * start event, because nothing of the application serves a listener of the model and the workflow
+ * would wait at its job for good. The engine is a server standing in for ZenBPM.
  */
 @ExtendWith(SuppressOutputExtension.class)
 class ZenBpmModelledListenerBootTest {
@@ -38,7 +38,7 @@ class ZenBpmModelledListenerBootTest {
 
     private static final String REFUSAL = """
             BPMN file 'SampleWorkflowService.bpmn' of workflow module 'smoke-app' uses what ZenBPM cannot run:
-              VanillaBP serves no execution listener of the model, unlike allow-listeners of the Camunda 8 adapter, so a workflow would wait at these for good. It serves only its own listener on the start events, through which it hears that the workflow started:
+              VanillaBP serves no execution listener of the model, unlike allow-listeners of the Camunda 8 adapter, so a workflow would wait at these for good. It serves only its own listener on the start events, through which it hears that the workflow started. Take these out of the model; marking them implemented-externally does not let them pass:
                 - SampleWorkflowService/Start (execution listener of eventType="end" and type 'sample-started')
             Model them with what ZenBPM runs, or take them out of the file.""";
 

@@ -756,10 +756,13 @@ public class ZenBpmProcessService<A> implements MigratableProcessService<A> {
                 return WorkflowAwareness.UNKNOWN_TO_BPMS;
             }
             // other engines keep the ids of the two kinds apart, and so does this probe, see
-            // decision 51 in the repository's DECISIONS.md
+            // decision 51 in the repository's DECISIONS.md; the job of a listener is a task of
+            // neither kind
             if (job
                     .get()
-                    .isAUserTask() != (kind == TaskKind.USER_TASK)) {
+                    .isOfAListener() || job
+                            .get()
+                            .isAUserTask() != (kind == TaskKind.USER_TASK)) {
                 probeAnswered();
                 log.debug("ZenBPM[{}]: the job of {} is of element type {}, so the engine holds no {} of that key",
                         adapterId, subject, job

@@ -94,8 +94,9 @@ Nothing is asked of you.
 
 ### GAPS 8: No end listener and no event stream
 
-The engine runs one execution listener, an `end` listener on a start event of the process itself,
-and nothing tells a client that a workflow ended. So the adapter writes a start listener on every
+The engine runs execution listeners on tasks, on message throw events and on the start events of
+the process itself, but none on the end of a process, and nothing tells a client that a workflow
+ended. So the adapter writes a start listener on every
 start event of the top-level process which starts a workflow of its own, and serves its job before
 the workflow goes on (`ZenBpmDeploymentIT#aFreshModelDeploysWithItsStartListener`). Where your
 application listens to the end of a workflow, the adapter writes an end marker in front of every
@@ -171,20 +172,25 @@ the engine.
 
 A model which uses what the engine refuses or would run differently from the model is refused before
 anything is deployed, naming every element: conditional, escalation, compensation and cancel events;
-script, manual and plain tasks, complex gateways, ad-hoc sub-processes and transactions; standard
+script and plain tasks, complex gateways, ad-hoc sub-processes and transactions; standard
 loops, completion conditions and loop cardinalities; conditions outside exclusive and inclusive
 gateways or without `=`; values Camunda 8 evaluates as FEEL where the engine takes them as they are
 written (timers, message names, called processes, job types, decision ids, candidate groups); a
 called decision bound by `deployment` or named with more than one `.`; task listeners, and execution
-listeners the engine refuses (`ZenBpmUnsupportedConstructsTest#everyConstructIsRefused`). The engine
+listeners the engine refuses, wherever in the file they sit
+(`ZenBpmUnsupportedConstructsTest#everyConstructIsRefused`). A manual task passes: the engine runs it
+as a task which completes at once
+(`ZenBpmUnsupportedConstructsTest#aManualTaskAndAnEmptyTaskListenersElementPass`). The engine
 runs `start` and `end` listeners with a literal type on a service, send or user task, on a business
 rule task with a task definition and on an intermediate event which throws a message, none of them
-multi-instance. It runs `end` listeners on a start event of the process itself. A listener on the
-process element itself is left to the engine, which deploys it and never runs it
-(`ZenBpmUnsupportedConstructsTest#listenersTheEngineRunsPass`). A process nobody claims keeps every
-listener the engine runs. In a process a workflow service claims, every listener the model brings
-is refused too, because serving a listener of the model is not supported, unlike `allow-listeners`
-of the Camunda 8 adapter (`ZenBpmModelledListenerBootTest`, `ZenBpmModelledListenerTest`). Only the
+multi-instance. It runs `end` listeners on a start event of the process itself. Each listener needs
+a literal type, retries and backoff the engine can read, and an element with an id of its own and an
+`outgoing` reference. An execution listener on the process element itself is left to the engine,
+which deploys it and never runs it (`ZenBpmUnsupportedConstructsTest#listenersTheEngineRunsPass`). A
+process nobody claims keeps every listener the engine runs. In a process a workflow service claims,
+every listener of the model the engine runs is refused too, because serving a listener of the model
+is not supported, unlike `allow-listeners` of the Camunda 8 adapter (`ZenBpmModelledListenerBootTest`,
+`ZenBpmModelledListenerTest`). Marking it `implemented-externally` does not let it pass. Only the
 listener through which VanillaBP hears that the workflow started passes there.
 [README: Deployment](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#deployment)
 
