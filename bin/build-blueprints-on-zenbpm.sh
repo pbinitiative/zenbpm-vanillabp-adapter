@@ -75,8 +75,8 @@ for twin in "${twins[@]}"; do
   echo "::group::${twin}"
   "${ROOT}/bin/zenbpm-engine.sh" start
   own_engine=true
-  # --update-snapshots, as the blueprints' own CI does: the VanillaBP platform is a snapshot,
-  # and a local repository would keep yesterday's for the rest of the day
+  # --update-snapshots, as the blueprints' own CI does: where a blueprint names a snapshot of
+  # VanillaBP, a local repository would keep yesterday's for the rest of the day
   if (cd "${CHECKOUT}/${twin}" && mvn --settings "${ROOT}/blueprints-overlay/settings.xml" \
     --batch-mode --no-transfer-progress --update-snapshots -Pzenbpm verify) >"${log}" 2>&1; then
     result=passed

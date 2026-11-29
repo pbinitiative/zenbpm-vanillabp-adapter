@@ -1,7 +1,8 @@
 name: Nightly
 # What no pull request should have to wait for: the full build against the pinned engine on a quiet
-# night, the same integration tests against the engine's newest build of its main, the native image,
-# and the VanillaBP blueprints on ZenBPM. Those four jobs do not depend on one another. Each waits
+# night, the same integration tests against the engine's newest build of its main, the same build
+# against VanillaBP's newest snapshot, the native image, and the VanillaBP blueprints on ZenBPM.
+# Those five jobs do not depend on one another. Each waits
 # only for the job 'what-changed', which reads what they build on, and runs where something of it
 # changed since the job's last run in the same week, or where that cannot be read. One more job is
 # added next to them, with its key in bin/what-the-nightly-builds-on.sh, and its lookup, its outputs
@@ -50,16 +51,22 @@ jobs:
     outputs:
       pinned-engine: ${{ steps.decide.outputs.pinned-engine }}
       latest-engine: ${{ steps.decide.outputs.latest-engine }}
+      latest-vanillabp: ${{ steps.decide.outputs.latest-vanillabp }}
       native-image: ${{ steps.decide.outputs.native-image }}
       blueprints: ${{ steps.decide.outputs.blueprints }}
       pinned-engine-key: ${{ steps.read.outputs.pinned-engine-key }}
       latest-engine-key: ${{ steps.read.outputs.latest-engine-key }}
+      latest-vanillabp-key: ${{ steps.read.outputs.latest-vanillabp-key }}
       native-image-key: ${{ steps.read.outputs.native-image-key }}
       blueprints-key: ${{ steps.read.outputs.blueprints-key }}
       pinned-engine-seen: ${{ steps.pinned-engine.outputs.cache-hit }}
       latest-engine-seen: ${{ steps.latest-engine.outputs.cache-hit }}
+      latest-vanillabp-seen: ${{ steps.latest-vanillabp.outputs.cache-hit }}
       native-image-seen: ${{ steps.native-image.outputs.cache-hit }}
       blueprints-seen: ${{ steps.blueprints.outputs.cache-hit }}
+      # the two versions 'latest-vanillabp' builds against, empty where they could not be read
+      spi-for-java-snapshot: ${{ steps.read.outputs.spi-for-java-snapshot }}
+      adapter-platform-snapshot: ${{ steps.read.outputs.adapter-platform-snapshot }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -84,6 +91,14 @@ jobs:
         with:
           path: ${{ runner.temp }}/nightly-inputs
           key: ${{ steps.read.outputs.latest-engine-key }}
+          lookup-only: true
+      - name: Look up whether latest-vanillabp ran against these inputs
+        id: latest-vanillabp
+        if: ${{ steps.read.outputs.latest-vanillabp-key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/nightly-inputs
+          key: ${{ steps.read.outputs.latest-vanillabp-key }}
           lookup-only: true
       - name: Look up whether native-image ran against these inputs
         id: native-image
@@ -112,11 +127,13 @@ jobs:
           EVERY_JOB_ON: "37 2 * * 0"
           ADAPTER: ${{ steps.read.outputs.adapter }}
           VANILLABP: ${{ steps.read.outputs.vanillabp }}
+          VANILLABP_LATEST: ${{ steps.read.outputs.vanillabp-latest }}
           ENGINE: ${{ steps.read.outputs.engine }}
           BLUEPRINTS: ${{ steps.read.outputs.blueprints }}
           WEEK: ${{ steps.read.outputs.week }}
           SEEN_PINNED_ENGINE: ${{ steps.pinned-engine.outputs.cache-hit }}
           SEEN_LATEST_ENGINE: ${{ steps.latest-engine.outputs.cache-hit }}
+          SEEN_LATEST_VANILLABP: ${{ steps.latest-vanillabp.outputs.cache-hit }}
           SEEN_NATIVE_IMAGE: ${{ steps.native-image.outputs.cache-hit }}
           SEEN_BLUEPRINTS: ${{ steps.blueprints.outputs.cache-hit }}
         run: |
@@ -130,7 +147,7 @@ jobs:
           fi
           running=""
           skipped=""
-          for job in pinned-engine latest-engine native-image blueprints; do
+          for job in pinned-engine latest-engine latest-vanillabp native-image blueprints; do
             seen="SEEN_${job//-/_}"
             seen="${seen^^}"
             if [ -z "$every" ] && [ "${!seen}" = true ]; then
@@ -141,7 +158,7 @@ jobs:
               running="${running:+$running, }\`$job\`"
             fi
           done
-          inputs="adapter \`${ADAPTER:-unread}\`, VanillaBP \`${VANILLABP:-unread}\`, engine \`ghcr.io/pbinitiative/zenbpm:dev\` at \`${ENGINE:-unread}\`, blueprints \`${BLUEPRINTS:-unread}\`, in the week \`${WEEK:-unread}\`"
+          inputs="adapter \`${ADAPTER:-unread}\`, VanillaBP \`${VANILLABP:-unread}\`, VanillaBP's newest snapshot \`${VANILLABP_LATEST:-unread}\`, engine \`ghcr.io/pbinitiative/zenbpm:dev\` at \`${ENGINE:-unread}\`, blueprints \`${BLUEPRINTS:-unread}\`, in the week \`${WEEK:-unread}\`"
           if [ -n "$every" ]; then
             decision="every job runs, because $every."
           elif [ -z "$skipped" ]; then
@@ -303,6 +320,93 @@ jobs:
           ENGINE_COMMIT: ${{ steps.engine.outputs.commit }}
         run: |
           echo "Latest engine: the build against commit \`${ENGINE_COMMIT:-unresolved}\` ended with \`$RESULT\`." >>"$GITHUB_STEP_SUMMARY"
+
+  # The build of 'pinned-engine' against VanillaBP's newest snapshot in place of the release the
+  # root POM names. A red run is the earliest warning that a change of VanillaBP breaks the adapter,
+  # before VanillaBP releases it. It must not turn the nightly red, because nothing in this
+  # repository changed. See decision 72 in the repository's DECISIONS.md.
+  latest-vanillabp:
+    needs: what-changed
+    # also where 'what-changed' failed: an input which cannot be read is no reason to skip a build
+    if: ${{ !cancelled() && (needs.what-changed.result != 'success' || needs.what-changed.outputs.latest-vanillabp == 'run') }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 25.0.4+101.0.LTS
+          distribution: temurin
+          cache: maven
+          settings-path: ${{ runner.temp }}/setup-java
+      - name: Log in to the GitHub container registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The versions 'what-changed' read. Without them there is nothing to build against, so the
+      # job fails here and says so, and it runs again the next night.
+      - name: Name VanillaBP's newest snapshot
+        env:
+          SPI_FOR_JAVA: ${{ needs.what-changed.outputs.spi-for-java-snapshot }}
+          ADAPTER_PLATFORM: ${{ needs.what-changed.outputs.adapter-platform-snapshot }}
+        run: |
+          if [ -z "$SPI_FOR_JAVA" ] || [ -z "$ADAPTER_PLATFORM" ]; then
+            echo "::error::The snapshot repository of Maven Central named no snapshot of VanillaBP, so there is nothing to build against."
+            exit 1
+          fi
+      # The same build as 'pinned-engine' with VanillaBP replaced: the profile adds the snapshot
+      # repository, and the two properties name the snapshots. The two platform BOMs stay the ones
+      # of the root POM. Without the coverage gate: its tests hold the files of this repository to
+      # one another, and coverage is the business of the pinned build.
+      - name: Build and test against VanillaBP's newest snapshot
+        id: build
+        env:
+          SPI_FOR_JAVA: ${{ needs.what-changed.outputs.spi-for-java-snapshot }}
+          ADAPTER_PLATFORM: ${{ needs.what-changed.outputs.adapter-platform-snapshot }}
+        run: mvn --batch-mode --no-transfer-progress --update-snapshots install
+          -Pvanillabp-snapshots "-Dspi-for-java.version=$SPI_FOR_JAVA" "-Dadapter-platform.version=$ADAPTER_PLATFORM"
+          --projects '!test-coverage-report/coverage-gate'
+      - name: Upload the reports of a failed build
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: latest-vanillabp-reports
+          path: |
+            **/target/surefire-reports/**
+            **/target/failsafe-reports/**
+          retention-days: 7
+          if-no-files-found: warn
+      # What the build ran against, for the next night: recorded once the build ran, also where
+      # it failed, so a new snapshot of VanillaBP is reported once a week; this job does not turn
+      # the run red anyway. Only on main, whose cache the schedule reads. A key which was there
+      # already, because a run which runs every job found it, is not saved twice.
+      - name: Note what the build ran against
+        if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && github.ref == 'refs/heads/main' && needs.what-changed.outputs.latest-vanillabp-key != '' && needs.what-changed.outputs.latest-vanillabp-seen != 'true' }}
+        env:
+          KEY: ${{ needs.what-changed.outputs.latest-vanillabp-key }}
+        run: echo "$KEY" >"$RUNNER_TEMP/nightly-inputs"
+      - name: Record it for the next night
+        if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && github.ref == 'refs/heads/main' && needs.what-changed.outputs.latest-vanillabp-key != '' && needs.what-changed.outputs.latest-vanillabp-seen != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/nightly-inputs
+          key: ${{ needs.what-changed.outputs.latest-vanillabp-key }}
+      - name: Write the summary line
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+          SPI_FOR_JAVA: ${{ needs.what-changed.outputs.spi-for-java-snapshot }}
+          ADAPTER_PLATFORM: ${{ needs.what-changed.outputs.adapter-platform-snapshot }}
+        run: |
+          echo "Latest VanillaBP: the build against spi-for-java \`${SPI_FOR_JAVA:-unread}\` and adapter-platform-integration \`${ADAPTER_PLATFORM:-unread}\` ended with \`$RESULT\`." >>"$GITHUB_STEP_SUMMARY"
 
   # The application of quarkus/native-image-tests built as a native image, and the binary run
   # against the pinned engine: the two Maven calls of the README's section 'Native image'. The

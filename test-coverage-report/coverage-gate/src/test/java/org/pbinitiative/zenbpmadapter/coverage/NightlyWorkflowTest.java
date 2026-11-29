@@ -5,6 +5,7 @@
 package org.pbinitiative.zenbpmadapter.coverage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -38,8 +39,9 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * holds <code>.github/workflows/nightly.yaml</code> to what the README's section "What CI runs"
  * says about it: when it runs, which jobs it has, that they do not wait for one another but only
  * for the job which decides whether they run, that a job runs where its inputs changed or cannot be
- * read and records them once its build ran, that only the job against the engine's newest build may
- * fail, that it writes nothing, and that every job writes its line into the run's summary.
+ * read and records them once its build ran, that only the jobs against the engine's newest build
+ * and against VanillaBP's newest snapshot may fail, that it writes nothing, and that every job
+ * writes its line into the run's summary.
  */
 @ExtendWith(SuppressOutputExtension.class)
 class NightlyWorkflowTest {
@@ -63,7 +65,21 @@ class NightlyWorkflowTest {
 
     /** The jobs the plan asks of the nightly; a later one is added next to them. */
     private static final Set<String> REQUIRED_JOBS = Set.of(DECIDING_JOB, "pinned-engine", "latest-engine",
-            "native-image", "blueprints");
+            "latest-vanillabp", "native-image", "blueprints");
+
+    /**
+     * The jobs which build against something this repository does not pin, the engine's newest
+     * build and VanillaBP's newest snapshot. They may fail without turning the nightly red, and they
+     * record a failed build too.
+     */
+    private static final Set<String> JOBS_WHICH_MAY_FAIL = Set.of("latest-engine", "latest-vanillabp");
+
+    /** The properties of the root POM which name VanillaBP, and which 'latest-vanillabp' sets. */
+    private static final Set<String> VANILLABP_VERSIONS = Set.of("${spi-for-java.version}",
+            "${adapter-platform.version}");
+
+    private static final Pattern VANILLABP_DEPENDENCY = Pattern.compile(
+            "<groupId>io\\.vanillabp(?:\\.[a-z.]+)?</groupId>\\s*<artifactId>([^<]+)</artifactId>\\s*(?:<version>([^<]+)</version>)?");
 
     /** The days of the two schedules: the runs of Monday to Saturday, and the run of Sunday. */
     private static final List<String> SCHEDULED_DAYS = List.of("1-6", "0");
@@ -153,8 +169,8 @@ class NightlyWorkflowTest {
     }
 
     @Test
-    @DisplayName("Every job waits only for what-changed and runs where it failed, and only latest-engine may fail")
-    void theJobsAreIndependentAndOnlyTheLatestEngineMayFail() {
+    @DisplayName("Every job waits only for what-changed and runs where it failed, and only latest-engine and latest-vanillabp may fail")
+    void theJobsAreIndependentAndOnlyTheLatestOnesMayFail() {
         final var waiting = new TreeMap<String, Object>();
         final var gated = new TreeMap<String, Object>();
         final var mayFail = new TreeSet<String>();
@@ -198,9 +214,10 @@ class NightlyWorkflowTest {
                 has to say "if: ${{ !cancelled() && (needs.%s.result != 'success' || \
                 needs.%s.outputs.<job> == 'run') }}": an input which cannot be read is no reason to \
                 skip a build.""".formatted(DECIDING_JOB, DECIDING_JOB, DECIDING_JOB));
-        assertEquals(Set.of("latest-engine"), mayFail, """
-                Only 'latest-engine' may fail without turning the nightly red ('continue-on-error'): it \
-                runs against an engine this repository does not pin. Every other job has to fail the run.""");
+        assertEquals(new TreeSet<>(JOBS_WHICH_MAY_FAIL), mayFail, """
+                Only 'latest-engine' and 'latest-vanillabp' may fail without turning the nightly red \
+                ('continue-on-error'): they run against an engine and a VanillaBP this repository does \
+                not pin. Every other job has to fail the run.""");
     }
 
     @Test
@@ -280,12 +297,12 @@ class NightlyWorkflowTest {
      * a build behind it. A job which has to fail the run and recorded a failed build would be skipped
      * the next night as well, and GitHub reports a skipped job as passed: the run and the badge would
      * turn green while the build is still broken. So such a job records only a passed build, and
-     * 'latest-engine', which never turns the run red, records a failed one too, so that a new build
-     * of the engine is reported once. A step which writes no file into the saved path, or a lookup
+     * 'latest-engine' and 'latest-vanillabp', which never turn the run red, record a failed one too,
+     * so that a new build of the engine and a new snapshot of VanillaBP are reported once. A step which writes no file into the saved path, or a lookup
      * of another path, would find nothing and never skip a job, without any test noticing.
      */
     @Test
-    @DisplayName("Every job records the key of its inputs after its build, a failed build only in latest-engine, and only on main")
+    @DisplayName("Every job records the key of its inputs after its build, a failed build only in latest-engine and latest-vanillabp, and only on main")
     void everyJobRecordsItsInputsAfterItsBuild() {
         final var lookups = steps(DECIDING_JOB)
                 .stream()
@@ -305,7 +322,7 @@ class NightlyWorkflowTest {
             if (DECIDING_JOB.equals(job)) {
                 continue;
             }
-            final var outcome = "latest-engine".equals(job)
+            final var outcome = JOBS_WHICH_MAY_FAIL.contains(job)
                     ? "(steps.build.outcome == 'success' || steps.build.outcome == 'failure')"
                     : "steps.build.outcome == 'success'";
             final var condition = """
@@ -331,17 +348,18 @@ class NightlyWorkflowTest {
             }
         }
 
-        assertEquals(Map.of(), unrecorded, """
-                These jobs of the nightly do not record the key of their inputs as the README says. \
-                Each needs, in this order, a step of the id 'build'; a step which writes the key with \
-                'echo "$KEY" >"$RUNNER_TEMP/nightly-inputs"' and KEY set to \
-                '${{ needs.%s.outputs.<job>-key }}'; and actions/cache/save of that key and of the path \
-                the lookups of '%s' look up, '%s'. Both run with "if: ${{ !cancelled() && \
-                steps.build.outcome == 'success' && github.ref == 'refs/heads/main' && \
-                needs.%s.outputs.<job>-key != '' && needs.%s.outputs.<job>-seen != 'true' }}", and \
-                'latest-engine' also after a failed build, with "(steps.build.outcome == 'success' || \
-                steps.build.outcome == 'failure')"."""
-                .formatted(DECIDING_JOB, DECIDING_JOB, path, DECIDING_JOB, DECIDING_JOB));
+        assertEquals(Map.of(), unrecorded,
+                """
+                        These jobs of the nightly do not record the key of their inputs as the README says. \
+                        Each needs, in this order, a step of the id 'build'; a step which writes the key with \
+                        'echo "$KEY" >"$RUNNER_TEMP/nightly-inputs"' and KEY set to \
+                        '${{ needs.%s.outputs.<job>-key }}'; and actions/cache/save of that key and of the path \
+                        the lookups of '%s' look up, '%s'. Both run with "if: ${{ !cancelled() && \
+                        steps.build.outcome == 'success' && github.ref == 'refs/heads/main' && \
+                        needs.%s.outputs.<job>-key != '' && needs.%s.outputs.<job>-seen != 'true' }}", and \
+                        'latest-engine' and 'latest-vanillabp' also after a failed build, with "(steps.build.outcome == 'success' || \
+                        steps.build.outcome == 'failure')"."""
+                        .formatted(DECIDING_JOB, DECIDING_JOB, path, DECIDING_JOB, DECIDING_JOB));
     }
 
     /**
@@ -355,7 +373,7 @@ class NightlyWorkflowTest {
     void noStepOfAJobWhichHasToFailLetsAFailurePass() {
         final var hiding = new TreeSet<String>();
         for (final var job : jobs().keySet()) {
-            if ("latest-engine".equals(job)) {
+            if (JOBS_WHICH_MAY_FAIL.contains(job)) {
                 continue;
             }
             for (final var step : steps(job)) {
@@ -368,8 +386,8 @@ class NightlyWorkflowTest {
 
         assertEquals(Set.of(), hiding, """
                 These steps let a failure pass, with 'continue-on-error' or with a command after '||', \
-                although their job has to fail the nightly when its build fails. Only 'latest-engine' may \
-                fail without turning the run red.""");
+                although their job has to fail the nightly when its build fails. Only 'latest-engine' and \
+                'latest-vanillabp' may fail without turning the run red.""");
     }
 
     @Test
@@ -481,6 +499,86 @@ class NightlyWorkflowTest {
         assertTrue(run.contains("--projects '!test-coverage-report/coverage-gate'"), () -> """
                 The build of 'latest-engine' has to leave out the coverage gate, whose EnginePinTest \
                 compares the README with the engine the build runs against, but runs '%s'.""".formatted(run));
+    }
+
+    /**
+     * The job replaces VanillaBP by setting the two properties, so a dependency on VanillaBP which
+     * named its version otherwise would stay the release, and the build would mix two versions of
+     * VanillaBP without anybody noticing.
+     */
+    @Test
+    @DisplayName("The job against VanillaBP's newest snapshot sets both properties to the versions what-changed read, with the profile of the snapshot repository and without the coverage gate")
+    void theLatestVanillaBpIsTheNewestSnapshot() throws IOException {
+        final var outputs = map(jobs()
+                .get(DECIDING_JOB)
+                .get("outputs"), "the outputs of '%s'".formatted(DECIDING_JOB));
+        assertEquals("${{ steps.read.outputs.spi-for-java-snapshot }}", outputs.get("spi-for-java-snapshot"));
+        assertEquals("${{ steps.read.outputs.adapter-platform-snapshot }}", outputs.get("adapter-platform-snapshot"));
+
+        final var building = steps("latest-vanillabp")
+                .stream()
+                .filter(step -> String
+                        .valueOf(step.get("run"))
+                        .startsWith("mvn "))
+                .toList();
+        assertEquals(1, building.size(), "'latest-vanillabp' runs one build.");
+        final var build = building.getFirst();
+        final var run = String.valueOf(build.get("run"));
+        final var env = map(build.get("env"), "the env of the build of 'latest-vanillabp'");
+        assertTrue(
+                run.contains(" -Pvanillabp-snapshots ") && run
+                        .contains("\"-Dspi-for-java.version=$SPI_FOR_JAVA\"") && run
+                                .contains(
+                                        "\"-Dadapter-platform.version=$ADAPTER_PLATFORM\"") && "${{ needs.%s.outputs.spi-for-java-snapshot }}"
+                                                .formatted(DECIDING_JOB)
+                                                .equals(env.get(
+                                                        "SPI_FOR_JAVA")) && "${{ needs.%s.outputs.adapter-platform-snapshot }}"
+                                                                .formatted(DECIDING_JOB)
+                                                                .equals(env.get("ADAPTER_PLATFORM")),
+                () -> """
+                        The build of 'latest-vanillabp' has to run with the profile 'vanillabp-snapshots' \
+                        and with '-Dspi-for-java.version' and '-Dadapter-platform.version' set to the \
+                        outputs 'spi-for-java-snapshot' and 'adapter-platform-snapshot' of '%s', but runs \
+                        '%s' with %s.""".formatted(DECIDING_JOB, run, env));
+        assertTrue(run.contains("--projects '!test-coverage-report/coverage-gate'"), () -> """
+                The build of 'latest-vanillabp' has to leave out the coverage gate, whose tests hold \
+                the files of this repository to one another, but runs '%s'.""".formatted(run));
+
+        final var pom = Files.readString(ROOT.resolve("pom.xml"));
+        final var profiles = pom.indexOf("<profiles>");
+        assertTrue((profiles > 0) && pom
+                .substring(profiles)
+                .replaceAll("\\s+", "")
+                .contains("<profile><id>vanillabp-snapshots</id><repositories>"), """
+                        The root POM has to keep the profile 'vanillabp-snapshots' with the snapshot \
+                        repository, which the build of 'latest-vanillabp' names.""");
+        assertFalse(pom
+                .substring(0, profiles)
+                .contains("<repositories>"), """
+                        The root POM names a repository outside a profile. A build and a published POM \
+                        of this adapter read VanillaBP's release from Maven Central alone (decision 72).""");
+
+        final var namedOtherwise = new TreeSet<String>();
+        try (var poms = Files.walk(ROOT)) {
+            for (final var file : poms
+                    .filter(path -> path.endsWith("pom.xml") && !ROOT
+                            .relativize(path)
+                            .toString()
+                            .matches("(.*/)?(target|examples|node_modules)/.*"))
+                    .toList()) {
+                VANILLABP_DEPENDENCY
+                        .matcher(Files.readString(file))
+                        .results()
+                        .filter(dependency -> (dependency.group(2) != null) && !VANILLABP_VERSIONS.contains(dependency
+                                .group(2)))
+                        .forEach(dependency -> namedOtherwise.add("%s: %s %s".formatted(ROOT.relativize(file),
+                                dependency.group(1), dependency.group(2))));
+            }
+        }
+        assertEquals(Set.of(), namedOtherwise, () -> """
+                These dependencies on VanillaBP name their version otherwise than by %s, the two \
+                properties 'latest-vanillabp' sets, so its build would keep them at the release."""
+                .formatted(new TreeSet<>(VANILLABP_VERSIONS)));
     }
 
     @Test

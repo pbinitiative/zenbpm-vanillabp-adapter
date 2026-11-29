@@ -14,8 +14,9 @@
   `zenbpm-vanillabp-adapter-quarkus`, `zenbpm-vanillabp-adapter-quarkus-deployment`,
   `zenbpm-vanillabp-adapter-engine-test-support`; version `${revision}` = `2.0.0-SNAPSHOT`, Java 21,
   Spring Boot 4.1.x and Quarkus 3.39.x as managed by `adapter-platform-integration`. The VanillaBP
-  platform artifacts (`io.vanillabp:*`, still `2.0.0-SNAPSHOT`) are read from the snapshot
-  repository of Maven Central, which the root POM names and which needs no login (S1.3.1).
+  platform artifacts (`io.vanillabp:*`, the release `2.0.0` since 2026-11-29) are read from Maven
+  Central, which needs no login. Until then they were snapshots, read from the snapshot repository
+  of Maven Central (S1.3.1).
 - Licence: MIT for the repository. Code copied and adapted from `camunda8-adapter` and
   `process-engine-api-adapter` is Apache 2.0 and keeps its licence: the copied files carry their
   original header, `NOTICE` names both origins with a pointer to the Apache licence text kept as

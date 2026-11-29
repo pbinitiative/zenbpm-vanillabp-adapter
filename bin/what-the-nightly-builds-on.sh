@@ -8,8 +8,12 @@
 # 68 in the repository's DECISIONS.md):
 #
 #   adapter      the commit of this checkout
-#   vanillabp    the newest snapshot of every VanillaBP artifact the root POM names, by its
-#                timestamp and build number in the snapshot repository of Maven Central
+#   vanillabp    the version of every VanillaBP artifact the root POM names: a release by itself,
+#                a snapshot by the timestamp and build number of its newest upload in the snapshot
+#                repository of Maven Central
+#   vanillabp-latest   VanillaBP's newest snapshot in that repository, by its version, timestamp
+#                and build number: of spi-for-java and of vanillabp-adapter-spi, which stands for
+#                every artifact of adapter-platform-integration (see decision 72)
 #   engine       the digest of ghcr.io/pbinitiative/zenbpm:dev, the engine's newest build of its main
 #   blueprints   the newest commit of the blueprints' main, which bin/build-blueprints-on-zenbpm.sh
 #                clones
@@ -17,11 +21,16 @@
 #
 #   pinned-engine-key and native-image-key   week, adapter and vanillabp
 #   latest-engine-key                        week, adapter, vanillabp and engine
+#   latest-vanillabp-key                     week, adapter and vanillabp-latest
 #   blueprints-key                           week, adapter, vanillabp and blueprints
 #
 # The week is in every key, so the run of Sunday finds no key saved before it. A build of Sunday
 # which fails saves nothing, and the job runs again on Monday, also where its inputs did not change.
 # The first of January begins a week as well, and every job runs once more.
+#
+# 'spi-for-java-snapshot' and 'adapter-platform-snapshot' are the two versions of vanillabp-latest.
+# The job 'latest-vanillabp' sets the root POM's properties 'spi-for-java.version' and
+# 'adapter-platform.version' to them. Both are empty where the snapshot repository names none.
 #
 # The pinned engine is no input of its own: it moves only with a commit of this repository. An
 # input which cannot be read is written as 'unread' and leaves the key of every job which builds on
@@ -92,6 +101,41 @@ if [ -z "$vanillabp" ]; then
   vanillabp="$UNREAD"
 fi
 
+# The newest snapshot of an artifact, as 'version timestamp-build': the highest snapshot version the
+# repository lists, with the timestamp and build number of its newest upload. Not the <latest> of
+# the metadata: it still named 2.0.0-SNAPSHOT when 2.0.1-SNAPSHOT was already there. Nothing is
+# printed where the repository does not answer or names no snapshot.
+newest_snapshot() {
+  local artifact="$1" metadata version timestamp build
+  metadata="$(read_url "$SNAPSHOTS/io/vanillabp/$artifact/maven-metadata.xml" || true)"
+  version="$(grep --only-matching --extended-regexp '<version>[^<]+-SNAPSHOT</version>' <<<"$metadata" \
+    | sed -E 's|</?version>||g' | LC_ALL=C sort --version-sort | tail -n 1 || true)"
+  if [ -z "$version" ]; then
+    return
+  fi
+  metadata="$(read_url "$SNAPSHOTS/io/vanillabp/$artifact/$version/maven-metadata.xml" || true)"
+  timestamp="$(sed -nE 's|.*<timestamp>([0-9.]+)</timestamp>.*|\1|p' <<<"$metadata" | head -n 1)"
+  build="$(sed -nE 's|.*<buildNumber>([0-9]+)</buildNumber>.*|\1|p' <<<"$metadata" | head -n 1)"
+  if [ -n "$timestamp" ] && [ -n "$build" ]; then
+    echo "$version $timestamp-$build"
+  fi
+}
+
+# VanillaBP's newest snapshot. spi-for-java and adapter-platform-integration are released
+# together but publish their snapshots each from its own main, so each is asked. Every artifact of
+# adapter-platform-integration comes from one deploy, so vanillabp-adapter-spi stands for all.
+read -r spi_for_java_snapshot spi_for_java_upload < <(newest_snapshot spi-for-java; echo)
+read -r adapter_platform_snapshot adapter_platform_upload < <(newest_snapshot vanillabp-adapter-spi; echo)
+if [ -n "$spi_for_java_upload" ] && [ -n "$adapter_platform_upload" ]; then
+  vanillabp_latest="spi-for-java ${spi_for_java_snapshot%-SNAPSHOT}-$spi_for_java_upload"
+  vanillabp_latest="$vanillabp_latest, vanillabp-adapter-spi ${adapter_platform_snapshot%-SNAPSHOT}-$adapter_platform_upload"
+else
+  echo "::warning::The snapshot repository names no snapshot of io.vanillabp:spi-for-java or io.vanillabp:vanillabp-adapter-spi." >&2
+  vanillabp_latest="$UNREAD"
+  spi_for_java_snapshot=""
+  adapter_platform_snapshot=""
+fi
+
 # The digest the registry answers for the tag, which is the one 'docker pull' gives as well. A
 # public image needs a token all the same, which the registry hands out without a login.
 token="$(read_url "https://ghcr.io/token?scope=repository:$ENGINE_REPOSITORY:pull" | jq --raw-output '.token // empty' || true)"
@@ -131,11 +175,15 @@ key() {
 
 outputs="adapter=$adapter
 vanillabp=$vanillabp
+vanillabp-latest=$vanillabp_latest
+spi-for-java-snapshot=$spi_for_java_snapshot
+adapter-platform-snapshot=$adapter_platform_snapshot
 engine=$engine
 blueprints=$blueprints
 week=$week
 pinned-engine-key=$(key pinned-engine "$week" "$adapter" "$vanillabp")
 latest-engine-key=$(key latest-engine "$week" "$adapter" "$vanillabp" "$engine")
+latest-vanillabp-key=$(key latest-vanillabp "$week" "$adapter" "$vanillabp_latest")
 native-image-key=$(key native-image "$week" "$adapter" "$vanillabp")
 blueprints-key=$(key blueprints "$week" "$adapter" "$vanillabp" "$blueprints")"
 

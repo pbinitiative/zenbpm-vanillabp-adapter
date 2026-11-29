@@ -940,6 +940,10 @@ did not fit, and what was decided:
    dependencies` refuses a staged POM which names a snapshot, naming the POM, the artifact and the
    two properties to set. This is one more thing the first release waits for, and not the
    maintainers' to do: VanillaBP's release.
+
+   *2026-11-29: VanillaBP released `2.0.0` on Maven Central that day, and the root POM's
+   `spi-for-java.version` and `adapter-platform.version` name it (decision 72). The first release
+   waits for the engine release only.*
 4. **The notes.** "The GitHub release with the tag's notes": the job `publish` creates it with
    `gh release create --verify-tag --notes-file`, and the notes are read in `build`, before anything
    is built, from the annotated tag on GitHub through the API (`bin/release.sh notes`), not from the

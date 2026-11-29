@@ -41,7 +41,8 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * <code>.github/workflows/nightly.yaml</code>. This test runs both, the script against stand-ins for
  * curl and git which answer as the snapshot repository, the registry and the blueprints' repository
  * would, and the step's bash as the workflow holds it. It holds them to what the README's section
- * "What CI runs" says: which inputs every job builds on, that a key holds for one week beginning on
+ * "What CI runs" says: which inputs every job builds on, that VanillaBP's newest snapshot is the
+ * highest snapshot version the repository lists, that a key holds for one week beginning on
  * Sunday, that an input which cannot be read runs its jobs, that a job runs only where its inputs
  * are new, and that the run of Sunday, a pull request and a person's start run every job.
  */
@@ -52,11 +53,22 @@ class NightlyChangeDetectionTest {
 
     private static final String WORKFLOW = ".github/workflows/nightly.yaml";
 
-    private static final List<String> JOBS = List.of("pinned-engine", "latest-engine", "native-image", "blueprints");
+    private static final List<String> JOBS = List.of("pinned-engine", "latest-engine", "latest-vanillabp",
+            "native-image",
+            "blueprints");
+
+    /** Every job but the one which builds against VanillaBP's newest snapshot. */
+    private static final Set<String> JOBS_ON_THE_ROOT_POM = Set.of("pinned-engine", "latest-engine", "native-image",
+            "blueprints");
 
     private static final String COMMIT = "3fbb73420be504177df9b48748dd6e2c20bf4242";
 
     private static final String SNAPSHOT = "20261022.153345-23";
+
+    /** The snapshot versions the repository lists, the newest neither first nor last. */
+    private static final String SNAPSHOT_VERSIONS = "2.0.0-SNAPSHOT 2.0.10-SNAPSHOT 2.0.9-SNAPSHOT";
+
+    private static final String NEWEST_SNAPSHOT_VERSION = "2.0.10-SNAPSHOT";
 
     private static final String DIGEST = "sha256:a5bcf1e0b203d47bcfe1a633c07647bd50531e439ab5c27661a5098bc624b2cb";
 
@@ -103,14 +115,22 @@ class NightlyChangeDetectionTest {
         for (final var artifact : outputs
                 .get("vanillabp")
                 .split(", ")) {
-            assertTrue(artifact.matches("[a-z0-9-]+ [0-9]+\\.[0-9]+\\.[0-9]+-%s".formatted(Pattern.quote(SNAPSHOT))),
+            assertTrue(artifact.matches("[a-z0-9-]+ [0-9]+\\.[0-9]+\\.[0-9]+(-%s)?".formatted(Pattern.quote(SNAPSHOT))),
                     () -> """
-                            The script has to name '%s' by the timestamp and build number of its newest \
-                            snapshot, '%s'.""".formatted(artifact, SNAPSHOT));
+                            The script has to name '%s' by its release, or by the timestamp and build \
+                            number of its newest snapshot, '%s'.""".formatted(artifact, SNAPSHOT));
             named.add(artifact.substring(0, artifact.indexOf(' ')));
         }
         assertEquals(artifactsOfTheRootPom(), named,
                 "The script has to read every io.vanillabp artifact of the root POM.");
+        final var newest = NEWEST_SNAPSHOT_VERSION.replace("SNAPSHOT", SNAPSHOT);
+        assertEquals("spi-for-java %s, vanillabp-adapter-spi %s".formatted(newest, newest), outputs.get(
+                "vanillabp-latest"), """
+                        VanillaBP's newest snapshot is the highest snapshot version the repository lists, \
+                        whatever its metadata names as 'latest', by the timestamp and build number of \
+                        its newest upload.""");
+        assertEquals(NEWEST_SNAPSHOT_VERSION, outputs.get("spi-for-java-snapshot"));
+        assertEquals(NEWEST_SNAPSHOT_VERSION, outputs.get("adapter-platform-snapshot"));
         assertEquals(DIGEST, outputs.get("engine"));
         assertEquals(BLUEPRINTS, outputs.get("blueprints"));
         assertEquals(WEEK, outputs.get("week"));
@@ -147,32 +167,31 @@ class NightlyChangeDetectionTest {
     @Test
     @DisplayName("A release of VanillaBP is named by itself, without asking the snapshot repository")
     void aReleaseIsNamedByItself() {
-        write(adapter.resolve("pom.xml"), """
-                <project>
-                  <properties>
-                    <spi-for-java.version>2.0.0</spi-for-java.version>
-                  </properties>
-                  <dependencyManagement>
-                    <dependencies>
-                      <dependency>
-                        <groupId>io.vanillabp</groupId>
-                        <artifactId>spi-for-java</artifactId>
-                        <version>${spi-for-java.version}</version>
-                      </dependency>
-                      <dependency>
-                        <groupId>io.vanillabp</groupId>
-                        <artifactId>test-utils</artifactId>
-                        <version>2.0.1</version>
-                      </dependency>
-                    </dependencies>
-                  </dependencyManagement>
-                </project>
-                """);
+        writeARootPomNaming("2.0.0");
 
         final var outputs = inputs(Map.of("SNAPSHOT", ""));
 
         assertEquals("spi-for-java 2.0.0, test-utils 2.0.1", outputs.get("vanillabp"));
-        assertEquals(Set.of(), empty(outputs), "A release never changes, so its jobs have their keys.");
+        assertEquals(Set.of("latest-vanillabp"), empty(outputs), """
+                A release never changes, so the jobs which build on it have their keys also where the \
+                snapshot repository does not answer.""");
+    }
+
+    /**
+     * The <code>latest</code> of the repository's metadata named <code>2.0.0-SNAPSHOT</code> while
+     * <code>2.0.1-SNAPSHOT</code> was there, and a list sorted as text puts <code>2.0.10</code>
+     * before <code>2.0.9</code>.
+     */
+    @Test
+    @DisplayName("A new snapshot version of VanillaBP is the newest one, and changes the key of latest-vanillabp only")
+    void aNewSnapshotVersionIsTheNewestOne() {
+        final var before = inputs(Map.of());
+        final var after = inputs(Map.of("SNAPSHOT_VERSIONS", "2.1.0-SNAPSHOT %s".formatted(SNAPSHOT_VERSIONS)));
+
+        assertEquals("2.1.0-SNAPSHOT", after.get("spi-for-java-snapshot"));
+        assertEquals("2.1.0-SNAPSHOT", after.get("adapter-platform-snapshot"));
+        assertEquals(Set.of("latest-vanillabp"), changed(keys(before), keys(after)),
+                "Only 'latest-vanillabp' builds on VanillaBP's newest snapshot.");
     }
 
     @Test
@@ -182,8 +201,10 @@ class NightlyChangeDetectionTest {
 
         assertEquals(Set.copyOf(JOBS), changed(before, keys(inputs(Map.of("COMMIT",
                 "0000000000000000000000000000000000000001")))), "Every job builds on the adapter's commit.");
-        assertEquals(Set.copyOf(JOBS), changed(before, keys(inputs(Map.of("SNAPSHOT", "20261027.010203-24")))),
-                "Every job builds on VanillaBP's snapshots.");
+        assertEquals(Set.of("latest-vanillabp"), changed(before, keys(inputs(Map.of("SNAPSHOT",
+                "20261027.010203-24")))), """
+                        The root POM names a release of VanillaBP, so a new upload of a snapshot is new \
+                        for 'latest-vanillabp' only.""");
         assertEquals(Set.of("latest-engine"), changed(before, keys(inputs(Map.of("DIGEST", "sha256:%s".formatted("1"
                 .repeat(64)))))), "Only 'latest-engine' builds on the engine's newest build.");
         assertEquals(Set.of("blueprints"), changed(before, keys(inputs(Map.of("LS_REMOTE",
@@ -192,15 +213,43 @@ class NightlyChangeDetectionTest {
     }
 
     @Test
+    @DisplayName("Where the root POM names a snapshot of VanillaBP, a new upload of it changes the key of every job")
+    void aSnapshotInTheRootPomIsAnInputOfEveryJob() {
+        writeARootPomNaming("2.0.0-SNAPSHOT");
+        final var before = inputs(Map.of());
+
+        assertEquals("spi-for-java 2.0.0-%s, test-utils 2.0.1".formatted(SNAPSHOT), before.get("vanillabp"));
+        assertEquals(Set.copyOf(JOBS), changed(keys(before), keys(inputs(Map.of("SNAPSHOT", "20261027.010203-24")))),
+                "Every job builds on a snapshot the root POM names or on VanillaBP's newest one.");
+        assertEquals(Set.copyOf(JOBS), empty(inputs(Map.of("SNAPSHOT", ""))),
+                "A snapshot of the root POM which cannot be read leaves every key empty.");
+    }
+
+    @Test
     @DisplayName("An input which cannot be read leaves the keys of exactly its jobs empty, and the script still ends with 0")
     void anUnreadInputLeavesTheKeysOfItsJobsEmpty() {
         final var unreadSnapshot = inputs(Map.of("SNAPSHOT", ""));
-        assertEquals("unread", unreadSnapshot.get("vanillabp"));
-        assertEquals(Set.copyOf(JOBS), empty(unreadSnapshot), "Every job builds on VanillaBP's snapshots.");
+        assertEquals("unread", unreadSnapshot.get("vanillabp-latest"));
+        assertEquals("", unreadSnapshot.get("spi-for-java-snapshot"));
+        assertEquals("", unreadSnapshot.get("adapter-platform-snapshot"));
+        assertEquals(Set.of("latest-vanillabp"), empty(unreadSnapshot),
+                "Only 'latest-vanillabp' builds on VanillaBP's newest snapshot.");
 
-        final var unreadArtifact = inputs(Map.of("UNREADABLE", "spi-for-java"));
-        assertEquals("unread", unreadArtifact.get("vanillabp"));
-        assertEquals(Set.copyOf(JOBS), empty(unreadArtifact), "One unread artifact leaves VanillaBP unread.");
+        for (final var artifact : List.of("spi-for-java", "vanillabp-adapter-spi")) {
+            final var unreadArtifact = inputs(Map.of("UNREADABLE", artifact));
+            assertEquals("unread", unreadArtifact.get("vanillabp-latest"));
+            assertEquals("", unreadArtifact.get("spi-for-java-snapshot"), """
+                    One unread artifact leaves both versions empty, so the job builds against no half \
+                    of VanillaBP.""");
+            assertEquals("", unreadArtifact.get("adapter-platform-snapshot"));
+            assertEquals(Set.of("latest-vanillabp"), empty(unreadArtifact),
+                    "One unread artifact leaves VanillaBP's newest snapshot unread.");
+        }
+
+        final var noSnapshotListed = inputs(Map.of("SNAPSHOT_VERSIONS", "2.0.0 2.0.1"));
+        assertEquals("unread", noSnapshotListed.get("vanillabp-latest"));
+        assertEquals(Set.of("latest-vanillabp"), empty(noSnapshotListed),
+                "A repository which lists no snapshot names no newest one.");
 
         final var unreadDigest = inputs(Map.of("DIGEST", ""));
         assertEquals("unread", unreadDigest.get("engine"));
@@ -219,7 +268,7 @@ class NightlyChangeDetectionTest {
     @DisplayName("From Monday to Saturday a job runs only where its key was not seen, and an unseen key runs its job")
     void aWeekdayRunsOnlyTheJobsWhoseInputsAreNew() {
         final var nothingNew = decide("schedule", WEEKDAY, Set.copyOf(JOBS));
-        assertEquals(decisions("skip", "skip", "skip", "skip"), nothingNew.decisions());
+        assertEquals(decisions("skip", "skip", "skip", "skip", "skip"), nothingNew.decisions());
         assertTrue(nothingNew
                 .summary()
                 .contains("no job runs, because nothing any of them builds on changed since its last run this week."),
@@ -227,19 +276,27 @@ class NightlyChangeDetectionTest {
         assertTrue(nothingNew
                 .summary()
                 .contains("in the week `%s`".formatted(WEEK)), nothingNew.summary());
+        assertTrue(nothingNew
+                .summary()
+                .contains("VanillaBP's newest snapshot `spi-for-java 2.0.1-%s`".formatted(SNAPSHOT)),
+                nothingNew.summary());
 
-        final var newEngine = decide("schedule", WEEKDAY, Set.of("pinned-engine", "native-image", "blueprints"));
-        assertEquals(decisions("skip", "run", "skip", "skip"), newEngine.decisions());
+        final var newEngine = decide("schedule", WEEKDAY, Set.of("pinned-engine", "latest-vanillabp", "native-image",
+                "blueprints"));
+        assertEquals(decisions("skip", "run", "skip", "skip", "skip"), newEngine.decisions());
         assertTrue(newEngine
                 .summary()
                 .contains(
                         "running `latest-engine`; skipped, because nothing they build on changed since their last run this "
                                 + "week: "
-                                + "`pinned-engine`, `native-image`, `blueprints`."),
+                                + "`pinned-engine`, `latest-vanillabp`, `native-image`, `blueprints`."),
                 newEngine.summary());
 
+        final var newSnapshot = decide("schedule", WEEKDAY, JOBS_ON_THE_ROOT_POM);
+        assertEquals(decisions("skip", "skip", "run", "skip", "skip"), newSnapshot.decisions());
+
         final var unread = decide("schedule", WEEKDAY, Set.of());
-        assertEquals(decisions("run", "run", "run", "run"), unread.decisions(), """
+        assertEquals(decisions("run", "run", "run", "run", "run"), unread.decisions(), """
                 A key which was not looked up, because an input could not be read, has to run its job.""");
     }
 
@@ -247,7 +304,7 @@ class NightlyChangeDetectionTest {
     @DisplayName("The run of Sunday, a pull request and a person's start run every job, also where every key was seen")
     void sundayAPullRequestAndADispatchRunEveryJob() {
         final var sunday = String.valueOf(map(decidingStep().get("env"), "the env of 'decide'").get("EVERY_JOB_ON"));
-        final var everyJob = decisions("run", "run", "run", "run");
+        final var everyJob = decisions("run", "run", "run", "run", "run");
 
         final var ofSunday = decide("schedule", sunday, Set.copyOf(JOBS));
         assertEquals(everyJob, ofSunday.decisions());
@@ -273,6 +330,7 @@ class NightlyChangeDetectionTest {
         final var environment = new HashMap<String, String>();
         environment.put("COMMIT", COMMIT);
         environment.put("SNAPSHOT", SNAPSHOT);
+        environment.put("SNAPSHOT_VERSIONS", SNAPSHOT_VERSIONS);
         environment.put("DIGEST", DIGEST);
         environment.put("TOKEN", "a-token");
         environment.put("LS_REMOTE", "%s\trefs/heads/main".formatted(BLUEPRINTS));
@@ -309,7 +367,8 @@ class NightlyChangeDetectionTest {
         environment.put("EVERY_JOB_ON", String.valueOf(map(step.get("env"), "the env of 'decide'").get(
                 "EVERY_JOB_ON")));
         environment.put("ADAPTER", COMMIT);
-        environment.put("VANILLABP", "spi-for-java 2.0.0-%s".formatted(SNAPSHOT));
+        environment.put("VANILLABP", "spi-for-java 2.0.0");
+        environment.put("VANILLABP_LATEST", "spi-for-java 2.0.1-%s".formatted(SNAPSHOT));
         environment.put("ENGINE", DIGEST);
         environment.put("BLUEPRINTS", BLUEPRINTS);
         environment.put("WEEK", WEEK);
@@ -329,11 +388,37 @@ class NightlyChangeDetectionTest {
     private static Map<String, String> decisions(
         final String pinnedEngine,
         final String latestEngine,
+        final String latestVanillaBp,
         final String nativeImage,
         final String blueprints
     ) {
-        return Map.of("pinned-engine", pinnedEngine, "latest-engine", latestEngine, "native-image", nativeImage,
-                "blueprints", blueprints);
+        return Map.of("pinned-engine", pinnedEngine, "latest-engine", latestEngine, "latest-vanillabp",
+                latestVanillaBp, "native-image", nativeImage, "blueprints", blueprints);
+    }
+
+    /** A root POM which names <code>spi-for-java</code> by a property of this version, and a release. */
+    private void writeARootPomNaming(final String version) {
+        write(adapter.resolve("pom.xml"), """
+                <project>
+                  <properties>
+                    <spi-for-java.version>%s</spi-for-java.version>
+                  </properties>
+                  <dependencyManagement>
+                    <dependencies>
+                      <dependency>
+                        <groupId>io.vanillabp</groupId>
+                        <artifactId>spi-for-java</artifactId>
+                        <version>${spi-for-java.version}</version>
+                      </dependency>
+                      <dependency>
+                        <groupId>io.vanillabp</groupId>
+                        <artifactId>test-utils</artifactId>
+                        <version>2.0.1</version>
+                      </dependency>
+                    </dependencies>
+                  </dependencyManagement>
+                </project>
+                """.formatted(version));
     }
 
     private static Map<String, String> keys(final Map<String, String> outputs) {
@@ -487,8 +572,9 @@ class NightlyChangeDetectionTest {
      * The stand-ins: git names <code>ADAPTER</code> as the checkout and <code>COMMIT</code> as its
      * commit, and answers <code>ls-remote</code> of the main of the repository the blueprints are
      * cloned from with <code>LS_REMOTE</code>; curl answers the
-     * snapshot repository's metadata with the upload <code>SNAPSHOT</code>, except for the artifact
-     * <code>UNREADABLE</code>, the registry's token with <code>TOKEN</code> and the digest of the
+     * snapshot repository's metadata of an artifact with the versions <code>SNAPSHOT_VERSIONS</code>,
+     * the first of them as its <code>latest</code>, and the metadata of a version with the upload
+     * <code>SNAPSHOT</code>, both except for the artifact <code>UNREADABLE</code>, the registry's token with <code>TOKEN</code> and the digest of the
      * engine's tag with <code>DIGEST</code>. An empty value is an answer of 4xx or 5xx, or a
      * repository which names nothing. date is the system's, asked about the time <code>TODAY</code>
      * instead of now, so the format the script asks for is the one tested.
@@ -511,11 +597,17 @@ class NightlyChangeDetectionTest {
                         #!/usr/bin/env bash
                         url="${*: -1}"
                         case "$url" in
-                          */maven-metadata.xml)
+                          */io/vanillabp/*/*/maven-metadata.xml)
                             artifact="$(basename "$(dirname "$(dirname "$url")")")"
                             [ -n "$SNAPSHOT" ] && [ "$artifact" != "$UNREADABLE" ] || exit 22
                             printf '<metadata><versioning><snapshot><timestamp>%s</timestamp><buildNumber>%s</buildNumber></snapshot></versioning></metadata>\\n' \\
                               "${SNAPSHOT%-*}" "${SNAPSHOT##*-}" ;;
+                          */io/vanillabp/*/maven-metadata.xml)
+                            artifact="$(basename "$(dirname "$url")")"
+                            [ -n "$SNAPSHOT" ] && [ "$artifact" != "$UNREADABLE" ] || exit 22
+                            printf '<metadata><versioning><latest>%s</latest><versions>\\n' "${SNAPSHOT_VERSIONS%% *}"
+                            printf '<version>%s</version>\\n' $SNAPSHOT_VERSIONS
+                            printf '</versions></versioning></metadata>\\n' ;;
                           https://ghcr.io/token*)
                             [ -n "$TOKEN" ] || exit 22
                             printf '{"token":"%s"}\\n' "$TOKEN" ;;
