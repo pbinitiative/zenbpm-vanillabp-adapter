@@ -2,15 +2,15 @@ name: Nightly
 # What no pull request should have to wait for: the full build against the pinned engine on a quiet
 # night, the same integration tests against the engine's newest build of its main, the same build
 # against VanillaBP's newest snapshot, the native image, and the VanillaBP blueprints on ZenBPM.
-# Those five jobs do not depend on one another. Each waits
-# only for the job 'what-changed', which reads what they build on, and runs where something of it
-# changed since the job's last run in the same week, or where that cannot be read. One more job is
-# added next to them, with its key in bin/what-the-nightly-builds-on.sh, and its lookup, its outputs
-# and its name in the loop of the step 'decide' in 'what-changed'. On a Sunday, a dispatch and a
-# pull request every job runs (see decision 68 in the repository's DECISIONS.md). Each job writes
-# its result into the run's summary and nothing anywhere else: no job of this workflow may write to
-# any repository, package or issue tracker. The README describes the jobs in its section 'What CI
-# runs', and NightlyWorkflowTest in test-coverage-report/coverage-gate holds what the README says.
+# Those five jobs do not depend on one another. Each waits only for the job 'what-changed', which
+# reads what they build on, and runs where something of it changed since the job's last run in the
+# same week, or where that cannot be read. One more job is added next to them, with its key in
+# bin/what-the-nightly-builds-on.sh, and its lookup, its outputs and its name in the loop of the
+# step 'decide' in 'what-changed'. On a Sunday, a dispatch and a pull request every job runs (see
+# decision 68 in the repository's DECISIONS.md). Each job writes its result into the run's summary
+# and nothing anywhere else: no job of this workflow may write to any repository, package or issue
+# tracker. The README describes the jobs in its section 'What CI runs', and NightlyWorkflowTest in
+# test-coverage-report/coverage-gate holds what the README says.
 "on":
   schedule:
     # 02:37 UTC, off the full hour, at which GitHub delays the runs it starts the most. It starts
@@ -40,9 +40,10 @@ concurrency:
 jobs:
   # Reads what every other job builds on and decides which of them run. A job ran against the
   # same inputs in the same week where the key of its inputs is in the cache: the job records it
-  # there once its build passed, and 'latest-engine' also once it failed, so a new build of the
-  # engine is reported once a week. A failed run of this job skips nothing, since every other job
-  # also runs when it did not succeed.
+  # there once its build passed. 'latest-engine' and 'latest-vanillabp' record it also once their
+  # build failed, so a new build of the engine and a new snapshot of VanillaBP are reported once
+  # a week. A failed run of this job skips nothing, since every other job also runs when it did
+  # not succeed.
   what-changed:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -64,9 +65,12 @@ jobs:
       latest-vanillabp-seen: ${{ steps.latest-vanillabp.outputs.cache-hit }}
       native-image-seen: ${{ steps.native-image.outputs.cache-hit }}
       blueprints-seen: ${{ steps.blueprints.outputs.cache-hit }}
-      # the two versions 'latest-vanillabp' builds against, empty where they could not be read
-      spi-for-java-snapshot: ${{ steps.read.outputs.spi-for-java-snapshot }}
-      adapter-platform-snapshot: ${{ steps.read.outputs.adapter-platform-snapshot }}
+      # What 'latest-vanillabp' builds against: VanillaBP's newest snapshot as the summary names
+      # it, and the two versions. The versions are empty where the snapshot could not be read
+      # ('unread') or is not newer than the root POM's VanillaBP ('none-newer').
+      vanillabp-latest: ${{ steps.read.outputs.vanillabp-latest }}
+      adapter-platform-latest: ${{ steps.read.outputs.adapter-platform-latest }}
+      spi-for-java-latest: ${{ steps.read.outputs.spi-for-java-latest }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -351,28 +355,38 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The versions 'what-changed' read. Without them there is nothing to build against, so the
-      # job fails here and says so, and it runs again the next night.
+      # What 'what-changed' read. Where no snapshot is newer than the VanillaBP of the root POM,
+      # there is nothing ahead to build against, and the job ends without a build. Where nothing
+      # was handed on, the job fails here and says so, and it runs again the next night.
       - name: Name VanillaBP's newest snapshot
+        id: vanillabp
         env:
-          SPI_FOR_JAVA: ${{ needs.what-changed.outputs.spi-for-java-snapshot }}
-          ADAPTER_PLATFORM: ${{ needs.what-changed.outputs.adapter-platform-snapshot }}
+          LATEST: ${{ needs.what-changed.outputs.vanillabp-latest }}
+          ADAPTER_PLATFORM: ${{ needs.what-changed.outputs.adapter-platform-latest }}
+          SPI_FOR_JAVA: ${{ needs.what-changed.outputs.spi-for-java-latest }}
         run: |
-          if [ -z "$SPI_FOR_JAVA" ] || [ -z "$ADAPTER_PLATFORM" ]; then
-            echo "::error::The snapshot repository of Maven Central named no snapshot of VanillaBP, so there is nothing to build against."
+          if [ "$LATEST" = none-newer ]; then
+            echo "::notice::No snapshot of VanillaBP is newer than the VanillaBP the root POM names, so there is nothing ahead to build against."
+            echo "build=no" >>"$GITHUB_OUTPUT"
+          elif [ -n "$ADAPTER_PLATFORM" ] && [ -n "$SPI_FOR_JAVA" ]; then
+            echo "build=yes" >>"$GITHUB_OUTPUT"
+          else
+            echo "::error::'what-changed' handed on no snapshot of VanillaBP: it failed, or the snapshot repository of Maven Central did not answer in time or named none."
             exit 1
           fi
       # The same build as 'pinned-engine' with VanillaBP replaced: the profile adds the snapshot
-      # repository, and the two properties name the snapshots. The two platform BOMs stay the ones
-      # of the root POM. Without the coverage gate: its tests hold the files of this repository to
-      # one another, and coverage is the business of the pinned build.
+      # repository, and the two properties name the platform's newest snapshot and the
+      # spi-for-java it was built with. The two platform BOMs stay the ones of the root POM.
+      # Without the coverage gate: its tests hold the files of this repository to one another,
+      # and coverage is the business of the pinned build.
       - name: Build and test against VanillaBP's newest snapshot
         id: build
+        if: ${{ steps.vanillabp.outputs.build == 'yes' }}
         env:
-          SPI_FOR_JAVA: ${{ needs.what-changed.outputs.spi-for-java-snapshot }}
-          ADAPTER_PLATFORM: ${{ needs.what-changed.outputs.adapter-platform-snapshot }}
+          ADAPTER_PLATFORM: ${{ needs.what-changed.outputs.adapter-platform-latest }}
+          SPI_FOR_JAVA: ${{ needs.what-changed.outputs.spi-for-java-latest }}
         run: mvn --batch-mode --no-transfer-progress --update-snapshots install
-          -Pvanillabp-snapshots "-Dspi-for-java.version=$SPI_FOR_JAVA" "-Dadapter-platform.version=$ADAPTER_PLATFORM"
+          -Pvanillabp-snapshots "-Dadapter-platform.version=$ADAPTER_PLATFORM" "-Dspi-for-java.version=$SPI_FOR_JAVA"
           --projects '!test-coverage-report/coverage-gate'
       - name: Upload the reports of a failed build
         if: failure()
@@ -386,7 +400,7 @@ jobs:
           if-no-files-found: warn
       # What the build ran against, for the next night: recorded once the build ran, also where
       # it failed, so a new snapshot of VanillaBP is reported once a week; this job does not turn
-      # the run red anyway. Only on main, whose cache the schedule reads. A key which was there
+      # the run red anyway. A run without a build records nothing. Only on main, whose cache the schedule reads. A key which was there
       # already, because a run which runs every job found it, is not saved twice.
       - name: Note what the build ran against
         if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && github.ref == 'refs/heads/main' && needs.what-changed.outputs.latest-vanillabp-key != '' && needs.what-changed.outputs.latest-vanillabp-seen != 'true' }}
@@ -403,10 +417,15 @@ jobs:
         if: always()
         env:
           RESULT: ${{ job.status }}
-          SPI_FOR_JAVA: ${{ needs.what-changed.outputs.spi-for-java-snapshot }}
-          ADAPTER_PLATFORM: ${{ needs.what-changed.outputs.adapter-platform-snapshot }}
+          LATEST: ${{ needs.what-changed.outputs.vanillabp-latest }}
+          ADAPTER_PLATFORM: ${{ needs.what-changed.outputs.adapter-platform-latest }}
+          SPI_FOR_JAVA: ${{ needs.what-changed.outputs.spi-for-java-latest }}
         run: |
-          echo "Latest VanillaBP: the build against spi-for-java \`${SPI_FOR_JAVA:-unread}\` and adapter-platform-integration \`${ADAPTER_PLATFORM:-unread}\` ended with \`$RESULT\`." >>"$GITHUB_STEP_SUMMARY"
+          if [ "$LATEST" = none-newer ]; then
+            echo "Latest VanillaBP: no snapshot is newer than the VanillaBP the root POM names, so nothing was built; the job ended with \`$RESULT\`." >>"$GITHUB_STEP_SUMMARY"
+          else
+            echo "Latest VanillaBP: the build against adapter-platform-integration \`${ADAPTER_PLATFORM:-unread}\` and spi-for-java \`${SPI_FOR_JAVA:-unread}\` ended with \`$RESULT\`." >>"$GITHUB_STEP_SUMMARY"
+          fi
 
   # The application of quarkus/native-image-tests built as a native image, and the binary run
   # against the pinned engine: the two Maven calls of the README's section 'Native image'. The

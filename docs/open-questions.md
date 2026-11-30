@@ -308,8 +308,9 @@ publish their snapshots to the snapshot repository of Maven Central, which anybo
 login. The root POM names that repository, and the PAT and the two secrets are no longer used.
 
 **Closed 2026-11-29:** VanillaBP released `2.0.0` on Maven Central. The root POM names that release,
-so the build reads no snapshot of VanillaBP any more. Only the nightly's job `latest-vanillabp`
-still reads the snapshot repository (decision 72 in the repository's `DECISIONS.md`).
+so the adapter's build reads no snapshot of VanillaBP any more. The nightly still reads the snapshot
+repository: its job `latest-vanillabp` builds against VanillaBP's newest snapshot (decision 72 in
+the repository's `DECISIONS.md`), and the blueprints read the snapshot they name (decision 64).
 
 ### 17. Where releases are published
 

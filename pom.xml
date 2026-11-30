@@ -541,9 +541,10 @@
 
   <profiles>
     <!-- Builds against a snapshot of VanillaBP in place of the release the properties name:
-         'mvn -Pvanillabp-snapshots -Dspi-for-java.version=<snapshot>
-         -Dadapter-platform.version=<snapshot> install'. The nightly's job 'latest-vanillabp' does
-         that with the newest snapshot, see decision 72 in the repository's DECISIONS.md. VanillaBP
+         'mvn -Pvanillabp-snapshots -Dadapter-platform.version=<snapshot>
+         -Dspi-for-java.version=<the one that snapshot was built with> verify'. The nightly's job
+         'latest-vanillabp' does that with the newest snapshot, see decision 72 in the
+         repository's DECISIONS.md. VanillaBP
          publishes its snapshots to the snapshot repository of Maven Central, which anybody reads
          without a login. Releases are switched off here, so a release dependency is never looked
          up in it. The repository stands in a profile, so that no other build and no published

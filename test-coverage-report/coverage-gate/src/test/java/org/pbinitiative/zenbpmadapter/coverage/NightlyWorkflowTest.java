@@ -5,7 +5,6 @@
 package org.pbinitiative.zenbpmadapter.coverage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -77,6 +76,13 @@ class NightlyWorkflowTest {
     /** The properties of the root POM which name VanillaBP, and which 'latest-vanillabp' sets. */
     private static final Set<String> VANILLABP_VERSIONS = Set.of("${spi-for-java.version}",
             "${adapter-platform.version}");
+
+    /** The profile of the root POM which adds the snapshot repository, with everything it holds. */
+    private static final Pattern SNAPSHOT_PROFILE = Pattern.compile(
+            "(?s)<profile>\\s*<id>vanillabp-snapshots</id>.*?</profile>");
+
+    /** The snapshot repository the script reads VanillaBP's newest snapshot from. */
+    private static final Pattern SNAPSHOT_REPOSITORY = Pattern.compile("(?m)^SNAPSHOTS=(.+)$");
 
     private static final Pattern VANILLABP_DEPENDENCY = Pattern.compile(
             "<groupId>io\\.vanillabp(?:\\.[a-z.]+)?</groupId>\\s*<artifactId>([^<]+)</artifactId>\\s*(?:<version>([^<]+)</version>)?");
@@ -504,61 +510,66 @@ class NightlyWorkflowTest {
     /**
      * The job replaces VanillaBP by setting the two properties, so a dependency on VanillaBP which
      * named its version otherwise would stay the release, and the build would mix two versions of
-     * VanillaBP without anybody noticing.
+     * VanillaBP without anybody noticing. Its build is the one of 'pinned-engine' with VanillaBP
+     * replaced: a build which stopped before the tests would record a passed build which tested
+     * nothing.
      */
     @Test
-    @DisplayName("The job against VanillaBP's newest snapshot sets both properties to the versions what-changed read, with the profile of the snapshot repository and without the coverage gate")
+    @DisplayName("The job against VanillaBP's newest snapshot runs the build of pinned-engine with the profile of the snapshot repository and both properties set to the versions what-changed read, without the coverage gate")
     void theLatestVanillaBpIsTheNewestSnapshot() throws IOException {
         final var outputs = map(jobs()
                 .get(DECIDING_JOB)
                 .get("outputs"), "the outputs of '%s'".formatted(DECIDING_JOB));
-        assertEquals("${{ steps.read.outputs.spi-for-java-snapshot }}", outputs.get("spi-for-java-snapshot"));
-        assertEquals("${{ steps.read.outputs.adapter-platform-snapshot }}", outputs.get("adapter-platform-snapshot"));
+        for (final var output : List.of("vanillabp-latest", "adapter-platform-latest", "spi-for-java-latest")) {
+            assertEquals("${{ steps.read.outputs.%s }}".formatted(output), outputs.get(output), () -> """
+                    '%s' has to hand on what the script read as its output '%s'."""
+                    .formatted(DECIDING_JOB, output));
+        }
 
-        final var building = steps("latest-vanillabp")
-                .stream()
-                .filter(step -> String
-                        .valueOf(step.get("run"))
-                        .startsWith("mvn "))
-                .toList();
-        assertEquals(1, building.size(), "'latest-vanillabp' runs one build.");
-        final var build = building.getFirst();
-        final var run = String.valueOf(build.get("run"));
-        final var env = map(build.get("env"), "the env of the build of 'latest-vanillabp'");
-        assertTrue(
-                run.contains(" -Pvanillabp-snapshots ") && run
-                        .contains("\"-Dspi-for-java.version=$SPI_FOR_JAVA\"") && run
-                                .contains(
-                                        "\"-Dadapter-platform.version=$ADAPTER_PLATFORM\"") && "${{ needs.%s.outputs.spi-for-java-snapshot }}"
-                                                .formatted(DECIDING_JOB)
-                                                .equals(env.get(
-                                                        "SPI_FOR_JAVA")) && "${{ needs.%s.outputs.adapter-platform-snapshot }}"
-                                                                .formatted(DECIDING_JOB)
-                                                                .equals(env.get("ADAPTER_PLATFORM")),
-                () -> """
-                        The build of 'latest-vanillabp' has to run with the profile 'vanillabp-snapshots' \
-                        and with '-Dspi-for-java.version' and '-Dadapter-platform.version' set to the \
-                        outputs 'spi-for-java-snapshot' and 'adapter-platform-snapshot' of '%s', but runs \
-                        '%s' with %s.""".formatted(DECIDING_JOB, run, env));
-        assertTrue(run.contains("--projects '!test-coverage-report/coverage-gate'"), () -> """
-                The build of 'latest-vanillabp' has to leave out the coverage gate, whose tests hold \
-                the files of this repository to one another, but runs '%s'.""".formatted(run));
+        final var steps = steps("latest-vanillabp");
+        final var build = buildOf("latest-vanillabp");
+        assertEquals("""
+                %s -Pvanillabp-snapshots "-Dadapter-platform.version=$ADAPTER_PLATFORM" \
+                "-Dspi-for-java.version=$SPI_FOR_JAVA" --projects '!test-coverage-report/coverage-gate'"""
+                .formatted(buildOf("pinned-engine").get("run")), build.get("run"), """
+                        The build of 'latest-vanillabp' has to be the build of 'pinned-engine' with the \
+                        profile 'vanillabp-snapshots', with '-Dadapter-platform.version' and \
+                        '-Dspi-for-java.version', and without the coverage gate, whose tests hold the \
+                        files of this repository to one another.""");
+        assertEquals(Map.of("ADAPTER_PLATFORM", "${{ needs.%s.outputs.adapter-platform-latest }}".formatted(
+                DECIDING_JOB), "SPI_FOR_JAVA", "${{ needs.%s.outputs.spi-for-java-latest }}".formatted(DECIDING_JOB)),
+                build.get("env"), """
+                        The two properties have to be the versions 'what-changed' handed on, the platform's \
+                        for 'adapter-platform.version' and the one of spi-for-java for 'spi-for-java.version'.""");
+        final var naming = indexOf(steps, step -> "vanillabp".equals(step.get("id")));
+        assertTrue((naming >= 0) && (naming < steps.indexOf(build)) && "${{ steps.vanillabp.outputs.build == 'yes' }}"
+                .equals(build.get("if")), """
+                        The build of 'latest-vanillabp' has to run only where the step 'vanillabp' before \
+                        it found a snapshot to build against: "if: ${{ steps.vanillabp.outputs.build == 'yes' }}".""");
 
         final var pom = Files.readString(ROOT.resolve("pom.xml"));
-        final var profiles = pom.indexOf("<profiles>");
-        assertTrue((profiles > 0) && pom
-                .substring(profiles)
-                .replaceAll("\\s+", "")
-                .contains("<profile><id>vanillabp-snapshots</id><repositories>"), """
-                        The root POM has to keep the profile 'vanillabp-snapshots' with the snapshot \
-                        repository, which the build of 'latest-vanillabp' names.""");
-        assertFalse(pom
-                .substring(0, profiles)
-                .contains("<repositories>"), """
-                        The root POM names a repository outside a profile. A build and a published POM \
-                        of this adapter read VanillaBP's release from Maven Central alone (decision 72).""");
+        final var profile = SNAPSHOT_PROFILE.matcher(pom);
+        assertTrue(profile.find(), """
+                The root POM has to keep the profile 'vanillabp-snapshots', which the build of \
+                'latest-vanillabp' names.""");
+        final var repository = profile
+                .group()
+                .replaceAll("\\s+", "");
+        final var snapshots = first(SNAPSHOT_REPOSITORY, Files.readString(ROOT.resolve(INPUTS_SCRIPT)));
+        assertTrue(repository.contains("<url>%s/</url>".formatted(snapshots)) && repository
+                .contains("<snapshots><enabled>true</enabled></snapshots>") && repository
+                        .contains("<releases><enabled>false</enabled></releases>"),
+                () -> """
+                        The profile 'vanillabp-snapshots' has to name the repository the script reads \
+                        VanillaBP's newest snapshot from, '%s/', with snapshots switched on and \
+                        releases switched off.""".formatted(snapshots));
+        assertTrue(pom.contains("<profiles>remove</profiles>"), """
+                The flatten plugin has to take the profiles out of the published POMs \
+                ('<profiles>remove</profiles>' in its 'pomElements'), or the published parent POM \
+                names the snapshot repository.""");
 
         final var namedOtherwise = new TreeSet<String>();
+        final var namingARepository = new TreeSet<String>();
         try (var poms = Files.walk(ROOT)) {
             for (final var file : poms
                     .filter(path -> path.endsWith("pom.xml") && !ROOT
@@ -566,19 +577,32 @@ class NightlyWorkflowTest {
                             .toString()
                             .matches("(.*/)?(target|examples|node_modules)/.*"))
                     .toList()) {
+                final var content = Files.readString(file);
                 VANILLABP_DEPENDENCY
-                        .matcher(Files.readString(file))
+                        .matcher(content)
                         .results()
                         .filter(dependency -> (dependency.group(2) != null) && !VANILLABP_VERSIONS.contains(dependency
                                 .group(2)))
                         .forEach(dependency -> namedOtherwise.add("%s: %s %s".formatted(ROOT.relativize(file),
                                 dependency.group(1), dependency.group(2))));
+                if (SNAPSHOT_PROFILE
+                        .matcher(content)
+                        .replaceAll("")
+                        .matches("(?s).*<(repositories|pluginRepositories)>.*")) {
+                    namingARepository.add(ROOT
+                            .relativize(file)
+                            .toString());
+                }
             }
         }
         assertEquals(Set.of(), namedOtherwise, () -> """
                 These dependencies on VanillaBP name their version otherwise than by %s, the two \
                 properties 'latest-vanillabp' sets, so its build would keep them at the release."""
                 .formatted(new TreeSet<>(VANILLABP_VERSIONS)));
+        assertEquals(Set.of(), namingARepository, """
+                These POMs name a repository outside the profile 'vanillabp-snapshots'. A build and a \
+                published POM of this adapter read VanillaBP's release from Maven Central alone \
+                (decision 72); the flatten plugin keeps a repository of a POM in the published one.""");
     }
 
     @Test
@@ -658,6 +682,27 @@ class NightlyWorkflowTest {
      * Whether a job or step may fail without failing what it stands in: a
      * <code>continue-on-error</code> which is anything but <code>false</code>, an expression included.
      */
+    /** The one step of a job which runs Maven. */
+    private static Map<String, Object> buildOf(final String job) {
+        final var building = steps(job)
+                .stream()
+                .filter(step -> String
+                        .valueOf(step.get("run"))
+                        .startsWith("mvn "))
+                .toList();
+        assertEquals(1, building.size(), () -> "'%s' runs one build.".formatted(job));
+        return building.getFirst();
+    }
+
+    private static String first(
+        final Pattern pattern,
+        final String text
+    ) {
+        final var matcher = pattern.matcher(text);
+        assertTrue(matcher.find(), () -> "'%s' is not found.".formatted(pattern));
+        return matcher.group(1);
+    }
+
     private static boolean mayFail(final Map<String, Object> jobOrStep) {
         return jobOrStep.containsKey("continue-on-error") && !Boolean.FALSE.equals(jobOrStep.get("continue-on-error"));
     }

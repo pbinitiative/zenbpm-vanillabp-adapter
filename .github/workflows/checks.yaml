@@ -76,9 +76,9 @@ jobs:
       # 'install' and not 'install verify': install already runs every phase verify has,
       # and naming both walks the lifecycle twice. VanillaBP's release comes from Maven
       # Central, which needs no login, so a pull request from a fork builds the same way.
-      # '--update-snapshots' stays for a build which names a snapshot of VanillaBP by a
-      # property: it then asks for the newest one even where the restored Maven cache
-      # already holds an older one.
+      # '--update-snapshots' changes nothing while no POM names a snapshot of another project.
+      # It stays for the day one does again: Maven then asks for the newest one even where
+      # the restored Maven cache already holds an older one.
       - name: Build and test
         run: mvn --batch-mode --no-transfer-progress --update-snapshots install
       # What a failing test printed is in its report, and Surefire's last line in the log

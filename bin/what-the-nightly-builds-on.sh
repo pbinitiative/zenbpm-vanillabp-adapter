@@ -11,9 +11,10 @@
 #   vanillabp    the version of every VanillaBP artifact the root POM names: a release by itself,
 #                a snapshot by the timestamp and build number of its newest upload in the snapshot
 #                repository of Maven Central
-#   vanillabp-latest   VanillaBP's newest snapshot in that repository, by its version, timestamp
-#                and build number: of spi-for-java and of vanillabp-adapter-spi, which stands for
-#                every artifact of adapter-platform-integration (see decision 72)
+#   vanillabp-latest   VanillaBP's newest snapshot in that repository: the newest snapshot of
+#                adapter-platform-integration, by its version, timestamp and build number, and
+#                the spi-for-java which the POM of that snapshot names (see decision 72). It is
+#                'none-newer' where that snapshot is not newer than the root POM's VanillaBP
 #   engine       the digest of ghcr.io/pbinitiative/zenbpm:dev, the engine's newest build of its main
 #   blueprints   the newest commit of the blueprints' main, which bin/build-blueprints-on-zenbpm.sh
 #                clones
@@ -22,15 +23,19 @@
 #   pinned-engine-key and native-image-key   week, adapter and vanillabp
 #   latest-engine-key                        week, adapter, vanillabp and engine
 #   latest-vanillabp-key                     week, adapter and vanillabp-latest
-#   blueprints-key                           week, adapter, vanillabp and blueprints
+#   blueprints-key                           week, adapter, vanillabp, vanillabp-latest and blueprints
+#
+# The blueprints name the VanillaBP they are built with themselves. While they follow VanillaBP's
+# main, that is its newest snapshot, so vanillabp-latest is an input of 'blueprints' as well.
 #
 # The week is in every key, so the run of Sunday finds no key saved before it. A build of Sunday
-# which fails saves nothing, and the job runs again on Monday, also where its inputs did not change.
-# The first of January begins a week as well, and every job runs once more.
+# which fails saves nothing in a job which has to pass, and the job runs again on Monday, also
+# where its inputs did not change. The first of January begins a week as well, and every job runs
+# once more.
 #
-# 'spi-for-java-snapshot' and 'adapter-platform-snapshot' are the two versions of vanillabp-latest.
-# The job 'latest-vanillabp' sets the root POM's properties 'spi-for-java.version' and
-# 'adapter-platform.version' to them. Both are empty where the snapshot repository names none.
+# 'adapter-platform-latest' and 'spi-for-java-latest' are the two versions of vanillabp-latest. The
+# job 'latest-vanillabp' sets the root POM's properties 'adapter-platform.version' and
+# 'spi-for-java.version' to them. Both are empty where vanillabp-latest is 'unread' or 'none-newer'.
 #
 # The pinned engine is no input of its own: it moves only with a commit of this repository. An
 # input which cannot be read is written as 'unread' and leaves the key of every job which builds on
@@ -46,11 +51,23 @@ SNAPSHOTS=https://central.sonatype.com/repository/maven-snapshots
 ENGINE_REPOSITORY=pbinitiative/zenbpm
 ENGINE_TAG=dev
 UNREAD=unread
+NONE_NEWER=none-newer
+# The seconds all lookups of VanillaBP's newest snapshot may take together. That snapshot is the
+# input of a job which may fail, so reading it must never cost the job 'what-changed' its ten
+# minutes. A test sets a shorter time.
+LATEST_BUDGET_SECONDS="${LATEST_BUDGET_SECONDS:-90}"
 
 # --fail turns an answer of 4xx or 5xx into a failure; a repository which does not answer within a
-# minute counts as unread, and the job runs
+# minute counts as unread, and the job runs. 'timeout' ends the read for good after 200 seconds:
+# curl waits between its attempts as long as an answer's Retry-After asks, and --max-time does not
+# limit that wait.
 read_url() {
-  curl --silent --show-error --fail --location --max-time 60 --retry 2 "$@"
+  timeout 200 curl --silent --show-error --fail --location --max-time 60 --retry 2 "$@"
+}
+
+# The first value of a property in a POM read from standard input
+property_of() {
+  sed -nE "s|.*<${1//./\\.}>([^<]+)</${1//./\\.}>.*|\\1|p" | head -n 1
 }
 
 adapter="$(git -C "$root" rev-parse HEAD)"
@@ -101,39 +118,71 @@ if [ -z "$vanillabp" ]; then
   vanillabp="$UNREAD"
 fi
 
-# The newest snapshot of an artifact, as 'version timestamp-build': the highest snapshot version the
-# repository lists, with the timestamp and build number of its newest upload. Not the <latest> of
-# the metadata: it still named 2.0.0-SNAPSHOT when 2.0.1-SNAPSHOT was already there. Nothing is
-# printed where the repository does not answer or names no snapshot.
-newest_snapshot() {
-  local artifact="$1" metadata version timestamp build
-  metadata="$(read_url "$SNAPSHOTS/io/vanillabp/$artifact/maven-metadata.xml" || true)"
-  version="$(grep --only-matching --extended-regexp '<version>[^<]+-SNAPSHOT</version>' <<<"$metadata" \
-    | sed -E 's|</?version>||g' | LC_ALL=C sort --version-sort | tail -n 1 || true)"
-  if [ -z "$version" ]; then
-    return
+# A read of the snapshot repository within what is left of the time for VanillaBP's newest snapshot
+latest_deadline=$((SECONDS + LATEST_BUDGET_SECONDS))
+read_latest() {
+  local left=$((latest_deadline - SECONDS))
+  if [ "$left" -le 0 ]; then
+    return 1
   fi
-  metadata="$(read_url "$SNAPSHOTS/io/vanillabp/$artifact/$version/maven-metadata.xml" || true)"
+  timeout "$left" curl --silent --show-error --fail --location --max-time 30 --retry 1 "$@"
+}
+
+# The timestamp and build number of the newest upload of a snapshot, as 'timestamp-build'; nothing
+# where the repository does not answer
+newest_upload() {
+  local artifact="$1" version="$2" metadata timestamp build
+  metadata="$(read_latest "$SNAPSHOTS/io/vanillabp/$artifact/$version/maven-metadata.xml" || true)"
   timestamp="$(sed -nE 's|.*<timestamp>([0-9.]+)</timestamp>.*|\1|p' <<<"$metadata" | head -n 1)"
   build="$(sed -nE 's|.*<buildNumber>([0-9]+)</buildNumber>.*|\1|p' <<<"$metadata" | head -n 1)"
   if [ -n "$timestamp" ] && [ -n "$build" ]; then
-    echo "$version $timestamp-$build"
+    echo "$timestamp-$build"
   fi
 }
 
-# VanillaBP's newest snapshot. spi-for-java and adapter-platform-integration are released
-# together but publish their snapshots each from its own main, so each is asked. Every artifact of
-# adapter-platform-integration comes from one deploy, so vanillabp-adapter-spi stands for all.
-read -r spi_for_java_snapshot spi_for_java_upload < <(newest_snapshot spi-for-java; echo)
-read -r adapter_platform_snapshot adapter_platform_upload < <(newest_snapshot vanillabp-adapter-spi; echo)
-if [ -n "$spi_for_java_upload" ] && [ -n "$adapter_platform_upload" ]; then
-  vanillabp_latest="spi-for-java ${spi_for_java_snapshot%-SNAPSHOT}-$spi_for_java_upload"
-  vanillabp_latest="$vanillabp_latest, vanillabp-adapter-spi ${adapter_platform_snapshot%-SNAPSHOT}-$adapter_platform_upload"
+# Whether the first version is higher than the second, by the numbers of both
+higher() {
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | LC_ALL=C sort --version-sort | tail -n 1)" = "$1" ]
+}
+
+# VanillaBP's newest snapshot is the one adapter-platform-integration built last: its root POM
+# stands for all its artifacts, which come from one deploy, and names the spi-for-java it was
+# built with. So the two versions are a pair VanillaBP built itself. The newest snapshot of
+# spi-for-java taken on its own may be one the platform does not build with yet. The newest
+# snapshot is the highest snapshot version the repository lists, not the <latest> of its
+# metadata: that still named 2.0.0-SNAPSHOT when 2.0.1-SNAPSHOT was already there.
+vanillabp_latest="$UNREAD"
+adapter_platform_latest=""
+spi_for_java_latest=""
+pinned="$(property_of adapter-platform.version <"$root/pom.xml")"
+listed="$(read_latest "$SNAPSHOTS/io/vanillabp/adapter-platform-integration/maven-metadata.xml" || true)"
+newest="$(grep --only-matching --extended-regexp '<version>[^<]+-SNAPSHOT</version>' <<<"$listed" \
+  | sed -E 's|</?version>||g' | LC_ALL=C sort --version-sort | tail -n 1 || true)"
+if [ -z "$newest" ]; then
+  echo "::warning::The snapshot repository names no snapshot of io.vanillabp:adapter-platform-integration." >&2
+elif [ -n "$pinned" ] && ! higher "${newest%-SNAPSHOT}" "${pinned%-SNAPSHOT}" && [ "$newest" != "$pinned" ]; then
+  # Right after the root POM moved to a release, VanillaBP's main may not have published the next
+  # snapshot yet. The snapshot of the release itself is older than the release, and no check ahead.
+  vanillabp_latest="$NONE_NEWER"
 else
-  echo "::warning::The snapshot repository names no snapshot of io.vanillabp:spi-for-java or io.vanillabp:vanillabp-adapter-spi." >&2
-  vanillabp_latest="$UNREAD"
-  spi_for_java_snapshot=""
-  adapter_platform_snapshot=""
+  upload="$(newest_upload adapter-platform-integration "$newest")"
+  spi_for_java=""
+  if [ -n "$upload" ]; then
+    spi_for_java="$(read_latest "$SNAPSHOTS/io/vanillabp/adapter-platform-integration/$newest/adapter-platform-integration-${newest%-SNAPSHOT}-$upload.pom" \
+      | property_of spi-for-java.version || true)"
+  fi
+  spi_for_java_named="$spi_for_java"
+  if [[ "$spi_for_java" == *-SNAPSHOT ]]; then
+    spi_for_java_upload="$(newest_upload spi-for-java "$spi_for_java")"
+    spi_for_java_named="${spi_for_java_upload:+${spi_for_java%-SNAPSHOT}-$spi_for_java_upload}"
+  fi
+  if [ -n "$upload" ] && [ -n "$spi_for_java_named" ]; then
+    vanillabp_latest="adapter-platform-integration ${newest%-SNAPSHOT}-$upload, spi-for-java $spi_for_java_named"
+    adapter_platform_latest="$newest"
+    spi_for_java_latest="$spi_for_java"
+  else
+    echo "::warning::The snapshot repository names no upload of io.vanillabp:adapter-platform-integration:$newest, or not the spi-for-java it was built with." >&2
+  fi
 fi
 
 # The digest the registry answers for the tag, which is the one 'docker pull' gives as well. A
@@ -176,8 +225,8 @@ key() {
 outputs="adapter=$adapter
 vanillabp=$vanillabp
 vanillabp-latest=$vanillabp_latest
-spi-for-java-snapshot=$spi_for_java_snapshot
-adapter-platform-snapshot=$adapter_platform_snapshot
+adapter-platform-latest=$adapter_platform_latest
+spi-for-java-latest=$spi_for_java_latest
 engine=$engine
 blueprints=$blueprints
 week=$week
@@ -185,7 +234,7 @@ pinned-engine-key=$(key pinned-engine "$week" "$adapter" "$vanillabp")
 latest-engine-key=$(key latest-engine "$week" "$adapter" "$vanillabp" "$engine")
 latest-vanillabp-key=$(key latest-vanillabp "$week" "$adapter" "$vanillabp_latest")
 native-image-key=$(key native-image "$week" "$adapter" "$vanillabp")
-blueprints-key=$(key blueprints "$week" "$adapter" "$vanillabp" "$blueprints")"
+blueprints-key=$(key blueprints "$week" "$adapter" "$vanillabp" "$vanillabp_latest" "$blueprints")"
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   echo "$outputs" >>"$GITHUB_OUTPUT"
