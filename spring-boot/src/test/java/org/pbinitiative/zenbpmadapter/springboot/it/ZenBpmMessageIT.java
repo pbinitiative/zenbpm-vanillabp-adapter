@@ -135,6 +135,10 @@ class ZenBpmMessageIT {
         final var letterId = uniqueLetterId();
         final var instance = start(letterId, Letter.AWAIT);
         awaitTheWaitAt(instance, "AwaitGoAhead");
+        // the engine shows the workflow at the element before it subscribed the message there. A
+        // publication in between is answered 404 and repeated, which is right, but this case holds
+        // that a publication to a waiting workflow is sent once
+        awaitTheSubscriptionAt(instance, "AwaitGoAhead");
 
         correlate(letterId, letter -> {
             letter.setStatus("approved");
@@ -391,6 +395,14 @@ class ZenBpmMessageIT {
                 elementId));
     }
 
+    private void awaitTheSubscriptionAt(
+        final long instanceKey,
+        final String elementId
+    ) {
+        eventually(() -> subscribedElementsOf(instanceKey).contains(elementId),
+                "the engine to subscribe the message of %s".formatted(elementId));
+    }
+
     private ProcessInstanceRef awaitTheEndOf(final long instanceKey) {
         return eventually(() -> rest()
                 .instance(instanceKey)
@@ -407,6 +419,19 @@ class ZenBpmMessageIT {
                         .path("elementId")
                         .asText()));
         return waiting;
+    }
+
+    // the elements of an instance which the engine subscribed a message for and which still wait
+    private static Set<String> subscribedElementsOf(final long instanceKey) {
+        final var subscribed = new TreeSet<String>();
+        ENGINE
+                .json("/v1/process-instances/%d/event-subscriptions/messages?state=active&size=100".formatted(
+                        instanceKey))
+                .path("items")
+                .forEach(subscription -> subscribed.add(subscription
+                        .path("elementId")
+                        .asText()));
+        return subscribed;
     }
 
     // the end events the instance passed, from its history
