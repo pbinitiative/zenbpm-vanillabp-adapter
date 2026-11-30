@@ -23,7 +23,7 @@
   ],
   "packageRules": [
     {
-      "description": "VanillaBP and this adapter follow their own releases, not Renovate: while they are snapshots there is nothing to look up, and a VanillaBP release is taken by hand together with the two platform BOMs it was built with.",
+      "description": "VanillaBP and this adapter follow their own releases, not Renovate: a VanillaBP release is taken by hand together with the two platform BOMs it was built with, and for this adapter's own snapshots there is nothing to look up.",
       "matchPackageNames": ["/^io\\.vanillabp/", "/^org\\.pbinitiative\\.zenbpm/"],
       "enabled": false
     },

@@ -307,6 +307,11 @@ one person's token. Until then, the secrets are rotated when that person leaves,
 publish their snapshots to the snapshot repository of Maven Central, which anybody reads without a
 login. The root POM names that repository, and the PAT and the two secrets are no longer used.
 
+**Closed 2026-11-29:** VanillaBP released `2.0.0` on Maven Central. The root POM names that release,
+so the adapter's build reads no snapshot of VanillaBP any more. The nightly still reads the snapshot
+repository: its job `latest-vanillabp` builds against VanillaBP's newest snapshot (decision 72 in
+the repository's `DECISIONS.md`), and the blueprints read the snapshot they name (decision 64).
+
 ### 17. Where releases are published
 
 The Java client of the engine is on Maven Central under `org.pbinitiative.zenbpm`, so the namespace and

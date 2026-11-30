@@ -100,15 +100,15 @@
     <coverage.rule>90</coverage.rule>
     <jacoco.version>0.8.15</jacoco.version>
     <lombok.version>1.18.48</lombok.version>
-    <spi-for-java.version>2.0.0-SNAPSHOT</spi-for-java.version>
-    <adapter-platform.version>2.0.0-SNAPSHOT</adapter-platform.version>
+    <spi-for-java.version>2.0.0</spi-for-java.version>
+    <adapter-platform.version>2.0.0</adapter-platform.version>
     <!-- The two platform BOMs, in the versions adapter-platform-integration imports
          (spring-boot-integration/pom.xml and quarkus-integration/pom.xml there). They move
          together with the platform version above, never on their own. -->
-    <springboot.version>4.1.1</springboot.version>
-    <quarkus.version>3.40.0</quarkus.version>
+    <springboot.version>4.1.3</springboot.version>
+    <quarkus.version>3.40.1.2</quarkus.version>
     <!-- gRPC and protobuf for the job stream. Both platforms manage them, in different
-         versions: Spring Boot 4.1.1 manages grpc 1.83.1 and protobuf 4.35.1, Quarkus 3.40.0
+         versions: Spring Boot 4.1.3 manages grpc 1.84.1 and protobuf 4.36.2, Quarkus 3.40.1.2
          manages grpc 1.81.0 and protobuf 4.35.0. The adapter is compiled against the OLDER
          of the two, so nothing it uses is missing on either platform; protobuf in
          particular refuses a runtime older than the code generated against it. The entries
@@ -123,7 +123,7 @@
          Netty to its own version for every module, which is right for Spring Boot and wrong for a
          module which has to see what a Quarkus application sees, so each Quarkus module imports
          the Netty BOM in this version. It moves with quarkus.version, never on its own. -->
-    <netty.version.quarkus>4.1.138.Final</netty.version.quarkus>
+    <netty.version.quarkus>4.1.139.Final</netty.version.quarkus>
     <!-- the integration tests' containers, moved by Renovate like any other dependency -->
     <testcontainers.version>2.0.5</testcontainers.version>
     <!-- The ZenBPM engine this adapter is written and tested against, see decision 15 in the
@@ -223,25 +223,6 @@
       </dependency>
     </dependencies>
   </dependencyManagement>
-
-  <!-- Where the VanillaBP snapshots this adapter builds against come from: VanillaBP publishes
-       spi-for-java and adapter-platform-integration to the snapshot repository of Maven
-       Central, which anybody reads without a login, a pull request from a fork included.
-       Releases are switched off here, so a release dependency is never looked up in it; they
-       come from Maven Central itself. -->
-  <repositories>
-    <repository>
-      <releases>
-        <enabled>false</enabled>
-      </releases>
-      <snapshots>
-        <enabled>true</enabled>
-      </snapshots>
-      <id>central-snapshots</id>
-      <name>Maven Central snapshots</name>
-      <url>https://central.sonatype.com/repository/maven-snapshots/</url>
-    </repository>
-  </repositories>
 
   <build>
     <!-- Both licence texts and the NOTICE go into META-INF/ of every jar and every sources
@@ -394,6 +375,9 @@
           <pomElements>
             <!-- where we deploy is nothing a user of the artifact can act on -->
             <distributionManagement>remove</distributionManagement>
+            <!-- nor is the profile which builds this adapter against a snapshot of VanillaBP;
+                 without it no published POM names a snapshot repository -->
+            <profiles>remove</profiles>
           </pomElements>
         </configuration>
         <executions>
@@ -554,4 +538,32 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!-- Builds against a snapshot of VanillaBP in place of the release the properties name:
+         'mvn -Pvanillabp-snapshots -Dadapter-platform.version=<snapshot>
+         -Dspi-for-java.version=<the one that snapshot was built with> verify'. The nightly's job
+         'latest-vanillabp' does that with the newest snapshot, see decision 72 in the
+         repository's DECISIONS.md. VanillaBP
+         publishes its snapshots to the snapshot repository of Maven Central, which anybody reads
+         without a login. Releases are switched off here, so a release dependency is never looked
+         up in it. The repository stands in a profile, so that no other build and no published
+         POM of this adapter names a snapshot repository. -->
+    <profile>
+      <id>vanillabp-snapshots</id>
+      <repositories>
+        <repository>
+          <releases>
+            <enabled>false</enabled>
+          </releases>
+          <snapshots>
+            <enabled>true</enabled>
+          </snapshots>
+          <id>central-snapshots</id>
+          <name>Maven Central snapshots</name>
+          <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+        </repository>
+      </repositories>
+    </profile>
+  </profiles>
 </project>

@@ -294,20 +294,30 @@ class DocumentationTest {
                 .toList(), "spring-boot/pom.xml has to hand both to an application, in the scope compile");
     }
 
+    /**
+     * The adapter and VanillaBP have versions of their own: the adapter is a snapshot until its first
+     * release, and VanillaBP is the release the root POM builds against. A dependency of the page
+     * which named another version of VanillaBP would give an application two of them.
+     */
     @Test
-    @DisplayName("The page Home names the version this build publishes and the Java its classes are compiled for")
+    @DisplayName("The page Home names the version this build publishes, the VanillaBP it is built against and the Java its classes are compiled for")
     void theHomePageNamesTheBuildsVersions() {
         final var home = read(WIKI.resolve("Home.md"));
         final var root = read(ROOT.resolve("pom.xml"));
         final var revision = first(Pattern.compile("<revision>([^<]+)</revision>"), root);
+        final var vanillaBp = first(Pattern.compile("<adapter-platform\\.version>([^<]+)</adapter-platform\\.version>"),
+                root);
         final var java = first(Pattern.compile("<version\\.java>([^<]+)</version\\.java>"), root);
-
-        assertEquals(Set.of(revision), Pattern
-                .compile("<version>([^<]+)</version>")
+        final var versions = new TreeMap<String, Set<String>>();
+        Pattern
+                .compile("<groupId>([^<]+)</groupId>\\s*<artifactId>[^<]+</artifactId>\\s*<version>([^<]+)</version>")
                 .matcher(home)
                 .results()
-                .map(version -> version.group(1))
-                .collect(Collectors.toSet()));
+                .forEach(dependency -> versions
+                        .computeIfAbsent(dependency.group(1), groupId -> new TreeSet<>())
+                        .add(dependency.group(2)));
+
+        assertEquals(Map.of("org.pbinitiative.zenbpm", Set.of(revision), "io.vanillabp", Set.of(vanillaBp)), versions);
         assertEquals(java, first(Pattern.compile("needs Java (\\d+) or newer"), home));
     }
 

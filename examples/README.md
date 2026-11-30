@@ -35,8 +35,7 @@ on 8103, `insurance-claim` on 8104 and `employee-onboarding` on 8105.
 
   or read the snapshots from the adapter's GitHub Packages, as the README section
   [Using the snapshots](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#using-the-snapshots)
-  says. VanillaBP itself comes from the snapshot repository of Maven Central, which every example
-  names.
+  says. VanillaBP itself is released and comes from Maven Central.
 
 ## The engine
 

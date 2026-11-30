@@ -5,12 +5,22 @@
  */
 package org.pbinitiative.zenbpmadapter.coverage;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import io.vanillabp.integration.test.utils.CoverageGate;
 import io.vanillabp.integration.test.utils.PublishedPoms;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
@@ -61,6 +71,12 @@ class PublishedPomsTest {
      * list names more than the build uses today so that the usual next one is covered as
      * well.
      */
+    private static final Path ROOT = CoverageGate.repositoryRoot("coverage.repository.root");
+
+    /** What a published POM holds for this build alone, and never for an application. */
+    private static final Pattern FOR_THIS_BUILD_ALONE = Pattern.compile(
+            "<(repositories|pluginRepositories|profiles)>");
+
     private static final Set<String> TOOLS_OF_THIS_BUILD = Set
             .of(
                     "org.projectlombok:lombok",
@@ -83,6 +99,46 @@ class PublishedPomsTest {
         PublishedPoms
                 .ofTheRepositoryUnderTest(PublishedPoms.THE_FLATTENED_POM)
                 .handAnApplicationNoPropertyInsteadOfAValue();
+    }
+
+    /**
+     * The flatten plugin keeps the repositories of a POM in the published one, and without its
+     * setting <code>profiles</code> it keeps the profiles too. The root POM names the snapshot
+     * repository of Maven Central in a profile, for a build against a snapshot of VanillaBP (see
+     * decision 72 in the repository's DECISIONS.md). A published POM which named it would make every
+     * application look there as well.
+     */
+    @Test
+    @DisplayName("no POM of this repository hands an application a repository or a profile")
+    void noPomHandsAnApplicationARepositoryOrAProfile() throws IOException {
+        final List<Path> flattened;
+        try (var files = Files.walk(ROOT)) {
+            flattened = files
+                    .filter(path -> path.endsWith(PublishedPoms.THE_FLATTENED_POM) && !ROOT
+                            .relativize(path)
+                            .toString()
+                            .matches("(.*/)?(target|examples|node_modules)/.*"))
+                    .toList();
+        }
+        assertTrue(flattened.contains(ROOT.resolve(PublishedPoms.THE_FLATTENED_POM)), """
+                The build has flattened no POM of the root. This test reads what the reactor wrote \
+                before it, so run it at the end of the whole build.""");
+
+        final var handingOn = new TreeSet<String>();
+        for (final var pom : flattened) {
+            if (FOR_THIS_BUILD_ALONE
+                    .matcher(Files.readString(pom))
+                    .find()) {
+                handingOn.add(ROOT
+                        .relativize(pom)
+                        .toString());
+            }
+        }
+        assertEquals(Set.of(), handingOn, """
+                These published POMs name a repository or a profile. An application which uses the \
+                adapter reads VanillaBP's release from Maven Central alone. Keep repositories in the \
+                root POM's profile 'vanillabp-snapshots', and '<profiles>remove</profiles>' in the \
+                'pomElements' of the flatten plugin.""");
     }
 
 }

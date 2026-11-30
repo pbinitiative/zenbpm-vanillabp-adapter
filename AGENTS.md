@@ -20,8 +20,8 @@ this adapter cannot do what it asks, the gap belongs in [`GAPS.md`](./GAPS.md).
 
 ## Building
 
-The `spi-for-java` and `adapter-platform-integration` snapshots are resolved from the snapshot
-repository of Maven Central, which the root POM names; nothing has to be built first. Then:
+The root POM names the release `2.0.0` of `spi-for-java` and `adapter-platform-integration`, which
+Maven Central holds; nothing has to be built first. Then:
 
 ```bash
 mvn install                   # install alone: it runs every phase verify has

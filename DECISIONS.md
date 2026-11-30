@@ -1997,6 +1997,10 @@ Sunday.*
 changes: `-Pzenbpm` still switches off the profile a blueprint activates by default, and the
 generator still ends the run where a profile of a BPMS would stay on next to `zenbpm`.*
 
+*Since decision 72 the adapter itself is built against a release of VanillaBP. A blueprint names the
+version of VanillaBP it wants itself, a snapshot or a release, and `blueprints-overlay/settings.xml`
+lets Maven read both.*
+
 ### 65. A release is published by the release workflow from a tag, to this repository's GitHub Packages
 
 Decided by the implementation pipeline in place of the maintainers, as their policy for the
@@ -2138,6 +2142,13 @@ then showing up with nobody waiting for it, at least once a week.
 The jobs still do not depend on one another: each waits for `what-changed` alone, and a red job
 hides the answer of no other.
 
+*Since decision 72 the root POM names a release of VanillaBP. `bin/what-the-nightly-builds-on.sh`
+names a release by itself, because a release never changes. So VanillaBP changes a key only when the
+root POM moves to another release, and that is a commit. VanillaBP's newest snapshot is a fifth
+input. The job `latest-vanillabp` builds on it, and its key holds the week, the commit and that
+snapshot. The key of `blueprints` holds it as well, because a blueprint names the VanillaBP it is
+built with itself.*
+
 ### 69. A key of a partition the engine does not have is a key it does not know
 
 The engine answers a key naming a partition its cluster does not have, such as partition 0 or a
@@ -2265,3 +2276,70 @@ cause, so it fails once Spring Boot binds an empty section differently and the c
 any more. It holds where the rule ends as well: a single value with a key below it keeps its value,
 and a section with nothing below it, or outside the `vanillabp` tree, is bound as Spring Boot binds
 it.
+
+### 72. The adapter builds against a release of VanillaBP and the two platform BOMs of that release
+
+VanillaBP released `spi-for-java` and `adapter-platform-integration` `2.0.0` on Maven Central on
+2026-11-29. Until then the root POM named `2.0.0-SNAPSHOT`, because nothing else existed. That
+snapshot no longer moves: VanillaBP's `main` publishes `2.0.1-SNAPSHOT` now, and nothing promises
+that the snapshot repository keeps an old snapshot.
+
+So `spi-for-java.version` and `adapter-platform.version` name the release, and the root POM names
+no snapshot repository outside a profile. A build, a published POM of this adapter and an
+application which uses the adapter read VanillaBP from Maven Central alone.
+
+`springboot.version` and `quarkus.version` are the versions `adapter-platform-integration` imports
+at that release, in its `spring-boot-integration/pom.xml` and `quarkus-integration/pom.xml`: 4.1.3
+and 3.40.1.2 for `2.0.0`. `netty.version.quarkus` is the Netty which that Quarkus BOM manages. All
+of them move in one commit with the platform version and never on their own, because the platform's
+integrations are compiled against exactly these versions. The examples name the same versions, and
+`ExamplesTest` holds them to the root POM.
+
+A new release of VanillaBP is taken by hand. Renovate leaves `io.vanillabp` alone (`renovate.json`),
+because it would move the platform version without the two BOMs.
+
+The adapter's own version stays a snapshot until its first release (decisions 65 and 66).
+`bin/release.sh dependencies` still refuses a published POM which names a snapshot, and
+`ReleaseWorkflowTest#theReadmeNamesTodaysRefusalsWhileTheyHold` holds the README's section
+"Releasing" to the root POM.
+
+A release in the root POM hides what VanillaBP changes next. While the root POM named a snapshot,
+the nightly built against every new snapshot, and a change of VanillaBP which broke the adapter
+turned it red the next night. So the nightly gets the job `latest-vanillabp`, built like
+`latest-engine` (decision 62). It runs the build of `pinned-engine` with the profile
+`vanillabp-snapshots`, which adds the snapshot repository of Maven Central, and with the two
+properties set to VanillaBP's newest snapshot. The flatten plugin takes the profile out of the
+published POMs, so none of them names the snapshot repository, and
+`PublishedPomsTest#noPomHandsAnApplicationARepositoryOrAProfile` holds that. The two BOMs stay the
+ones of the root POM: where VanillaBP moves a BOM and the build breaks, that is the finding. The
+coverage gate is left out, because its tests hold the files of this repository to one another.
+
+`bin/what-the-nightly-builds-on.sh` reads which snapshot is the newest. It is the newest snapshot of
+`adapter-platform-integration`, whose root POM stands for all its artifacts, because they come from
+one deploy. The `spi-for-java` is the one the POM of that snapshot names, a release or a snapshot.
+So the job builds a pair which VanillaBP built itself. The newest snapshot of `spi-for-java` taken
+on its own was rejected: the platform's `main` named `spi-for-java` `2.0.0` while `spi-for-java`
+already published `2.0.1-SNAPSHOT`, and a build of that pair could fail for something no release of
+VanillaBP holds and the adapter cannot fix. The script takes the highest snapshot version the
+repository lists, because the `<latest>` of the repository's metadata named an older one. A higher
+line which VanillaBP left stays the highest while the repository lists it; the job's summary names
+the version it built against.
+
+Right after the root POM moved to a release, VanillaBP's `main` may not have published its next
+snapshot yet. The newest snapshot is then the one the release was made from. The script names that
+case `none-newer`, and the job ends without a build, because a build against an older VanillaBP is
+no check of what comes next.
+
+The job may fail without turning the nightly red, because nothing in this repository changed. It
+records a failed build too, so a new snapshot is reported once and then on Sundays. Where
+`what-changed` handed on no snapshot, because it failed or the snapshot repository did not answer,
+the job fails and says so: there is nothing to build against. The snapshot is the input of a job
+which may fail, so reading it must not cost the job `what-changed` its ten minutes: the script
+spends at most 90 seconds on it and then leaves it unread.
+
+The newest snapshot is an input of the job `blueprints` as well. A blueprint names the VanillaBP it
+is built with itself, and the overlay leaves that alone. While the blueprints follow VanillaBP's
+`main`, that is the newest snapshot, so a new upload runs the blueprints again as it did while the
+root POM named a snapshot. Where the blueprints name a release, a new snapshot runs them once more
+than needed. `NightlyChangeDetectionTest` and `NightlyWorkflowTest` hold the input, the keys and the
+job.

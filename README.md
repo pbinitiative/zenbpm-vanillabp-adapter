@@ -993,13 +993,24 @@ The gaps 3 and 6 were closed by engine changes the pin contains, and keep their 
 
 The build depends on two repositories of the VanillaBP project,
 [`spi-for-java`](https://github.com/vanillabp/spi-for-java) and
-[`adapter-platform-integration`](https://github.com/vanillabp/adapter-platform-integration). Both
-are `2.0.0-SNAPSHOT`, and VanillaBP publishes their snapshots to the snapshot repository of Maven
-Central, which the root POM names and which needs no login. So nothing has to be built first:
+[`adapter-platform-integration`](https://github.com/vanillabp/adapter-platform-integration). The
+root POM names their release `2.0.0`, which Maven Central holds. So nothing has to be built first:
 
 ```bash
 mvn install
 ```
+
+A build against a snapshot of VanillaBP names the profile `vanillabp-snapshots`, which adds the
+snapshot repository of Maven Central, and both versions. Use `verify` for it: `install` would put
+an adapter built against that snapshot into the local repository under the adapter's usual version,
+and the examples would then run on it.
+
+```bash
+mvn -Pvanillabp-snapshots -Dadapter-platform.version=2.0.1-SNAPSHOT -Dspi-for-java.version=2.0.0 verify
+```
+
+The two versions of this example are a pair VanillaBP's `main` built together: the POM of a
+platform snapshot names the `spi-for-java` it was built with.
 
 `install` and not `install verify`: install runs every phase verify has, so naming both walks the
 lifecycle twice. Spotless checks the formatting in every build; `mvn spotless:apply` fixes it.
@@ -1098,11 +1109,9 @@ before Maven Central, so without it every release dependency is first looked up 
 and refused: measured on 2026-10-06, resolving this adapter from an empty local repository took six
 minutes with 1,317 such refusals, and one minute without them.
 
-The adapter builds on VanillaBP's own snapshots, which live in the snapshot repository of Maven
-Central, `https://central.sonatype.com/repository/maven-snapshots/`. It asks for no token, and the
-adapter's published POMs name it. A consumer whose build does not read the repositories of its
-dependencies, one behind a mirror for example, adds it itself, with snapshots switched on and
-releases switched off, the way the root `pom.xml` of this repository does.
+The adapter depends on VanillaBP's release `2.0.0`, which Maven Central holds. So a consumer adds
+no repository for VanillaBP, and the adapter's published POMs name none
+(`PublishedPomsTest#noPomHandsAnApplicationARepositoryOrAProfile`).
 
 ## What CI runs
 
@@ -1126,8 +1135,8 @@ runs `mvn -f examples/pom.xml verify`. That walks through every example's README
 of its own, see [The examples](#the-examples). A red run attaches the failsafe reports as the
 artifact `examples-reports`.
 
-The build reads the VanillaBP snapshots from the snapshot repository of Maven Central, which needs
-no login. So a pull request from a fork builds exactly like one from this repository.
+The build reads VanillaBP's release from Maven Central, which needs no login. So a pull request
+from a fork builds exactly like one from this repository.
 
 **Every push to `main`** runs `.github/workflows/publish-snapshots.yaml`, which builds once more and
 publishes the snapshots and the coverage reports, see the sections "Using the snapshots" and "Test
@@ -1145,28 +1154,38 @@ before it is merged; no other pull request starts it. A person can start it on `
 Actions tab. A pull request and a person's start run every job as well. Its jobs:
 
 - `what-changed`: decides which of the other jobs run. Each of them waits for it and for nothing
-  else. `bin/what-the-nightly-builds-on.sh` reads four inputs, without Docker and without a login:
+  else. `bin/what-the-nightly-builds-on.sh` reads five inputs, without Docker and without a login:
 
   - the commit of `main`;
-  - the newest snapshot of every VanillaBP artifact the root POM names, by its timestamp and build
-    number in Maven Central's snapshot repository;
+  - the version of every VanillaBP artifact the root POM names. A release is named by itself, a
+    snapshot by the timestamp and build number of its newest upload in Maven Central's snapshot
+    repository;
+  - VanillaBP's newest snapshot in that repository: the newest snapshot of
+    `adapter-platform-integration`, by its version, timestamp and build number, and the
+    `spi-for-java` which the POM of that snapshot names;
   - the digest of `ghcr.io/pbinitiative/zenbpm:dev`;
   - the newest commit of the blueprints' `main`.
 
-  Every job gets a key of the inputs it builds on. The commit and VanillaBP are inputs of every job,
-  the engine's digest of `latest-engine` only, and the blueprints' commit of `blueprints` only. The
-  pinned engine moves only with a commit, so it is no input of its own. A job runs where its key is
-  not in the workflow's cache. Once its build passed, the job saves its key there, on `main` only. A
-  job whose build failed saves nothing and runs again the next night, so the run and the badge stay
-  red until the build passes: GitHub reports a skipped job as passed, so a skipped red job would
-  turn them green. `latest-engine` is the exception, see below. Every key also holds the week, which
-  begins on Sunday, so the run of Sunday finds no key of an earlier night. A build of Sunday which
-  fails saves nothing, and the job runs again on Monday. A run a person starts finds the keys of its
-  week. Where its build fails against inputs a night of that week passed with, the next nights still
-  skip the job until something changes or until Sunday. Only the person who started the run sees it
-  red. Where an input cannot be read, its jobs run: not knowing what changed is no reason to skip a
-  build. They also run where `what-changed` itself failed, or where GitHub evicted the key from the
-  cache. The summary line names the inputs and which jobs run.
+  Every job gets a key of the inputs it builds on. The commit is an input of every job. The
+  VanillaBP of the root POM is an input of every job but `latest-vanillabp`. VanillaBP's newest
+  snapshot is an input of `latest-vanillabp` and of `blueprints`: a blueprint names the VanillaBP it
+  is built with itself, and that is the newest snapshot while the blueprints follow VanillaBP's
+  `main`. The engine's digest is an input of `latest-engine` only, and the blueprints' commit of
+  `blueprints` only. The pinned engine moves only with a commit, so it is no input of its own. A job
+  runs where its key is not in the workflow's cache. Once its build passed, the job saves its key
+  there, on `main` only. A job whose build failed saves nothing and runs again the next night, so
+  the run and the badge stay red until the build passes: GitHub reports a skipped job as passed, so
+  a skipped red job would turn them green. `latest-engine` and `latest-vanillabp` are the
+  exceptions, see below. Every key also holds the week, which begins on Sunday, so the run of Sunday
+  finds no key of an earlier night. A build of Sunday which fails saves nothing, and the job runs
+  again on Monday. A run a person starts finds the keys of its week. Where its build fails against
+  inputs a night of that week passed with, the next nights still skip the job until something
+  changes or until Sunday. Only the person who started the run sees it red. Where an input cannot be
+  read, its jobs run: not knowing what changed is no reason to skip a build. The script spends at
+  most 90 seconds on VanillaBP's newest snapshot and then leaves it unread, so the input of a job
+  which may fail never costs `what-changed` its ten minutes. They also run where `what-changed`
+  itself failed, or where GitHub evicted the key from the cache. The summary line names the inputs
+  and which jobs run.
 
 - `pinned-engine`: the build of `checks.yaml`'s job `build`, against the pinned engine. With nobody
   waiting for it, a test which fails now and then shows up here, on Sunday at the latest, and not
@@ -1188,6 +1207,25 @@ Actions tab. A pull request and a person's start run every job as well. Its jobs
   workflow itself opens no issue and writes nowhere (decision 62 in
   [`DECISIONS.md`](./DECISIONS.md)).
 
+- `latest-vanillabp`: the build of `pinned-engine` against VanillaBP's newest snapshot in place of
+  the release the root POM names. `what-changed` reads the newest snapshot version of
+  `adapter-platform-integration` from Maven Central's snapshot repository, and from the POM of that
+  snapshot the `spi-for-java` it was built with. So the job builds against a pair VanillaBP built
+  itself, and not against a newer `spi-for-java` the platform does not build with yet. The build
+  runs with the profile `vanillabp-snapshots`, which adds that repository, and with
+  `-Dadapter-platform.version` and `-Dspi-for-java.version` set to those versions. The two platform
+  BOMs stay the ones of the root POM, and the coverage gate is left out, as in `latest-engine`. The
+  job may fail without turning the run red (`continue-on-error`), because nothing in this repository
+  changed. A red job is the earliest warning that a change of VanillaBP breaks the adapter, before
+  VanillaBP releases it: a person reads it and decides what the adapter has to change. It saves its
+  key also after a failed build, so it reports a new snapshot in the night after it appeared, and
+  after that once a week, on Sunday. Where the newest snapshot is not newer than the VanillaBP of
+  the root POM, as right after the root POM moved to a release, there is nothing ahead to build
+  against, and the job ends without a build. Where `what-changed` handed on no snapshot, because it
+  failed or the snapshot repository did not answer, the job fails and says so. A failed build
+  attaches its test reports as the artifact `latest-vanillabp-reports` (decision 72 in
+  [`DECISIONS.md`](./DECISIONS.md)).
+
 - `native-image`: the two Maven calls of the section "Native image", with Mandrel for Java 25
   installed on the runner by `graalvm/setup-graalvm` and `-Dquarkus.native.container-build=false`,
   so the image is built with a local GraalVM rather than in the builder container. When it fails,
@@ -1207,16 +1245,20 @@ Actions tab. A pull request and a person's start run every job as well. Its jobs
 
 Each job ends with a line in the run's summary: what it ran against and how it ended, also where
 it failed before its build; `latest-engine` writes the line of its script before. A failed build
-attaches its test reports (`pinned-engine-reports`, `latest-engine-reports`). Every job reads with
-the workflow's token and writes nothing but its key into the workflow's cache.
+attaches its test reports (`pinned-engine-reports`, `latest-engine-reports`,
+`latest-vanillabp-reports`). Every job reads with the workflow's token and writes nothing but its
+key into the workflow's cache.
 `NightlyWorkflowTest` in `test-coverage-report/coverage-gate` holds the workflow to this section:
 
 - the triggers, with the two schedules;
 - the jobs it names;
 - the jobs' independence, with every job waiting only for `what-changed` and running where it failed;
 - that `what-changed` decides for every job, and that every job saves its key after a passed
-  build, `latest-engine` also after a failed one, and only on `main`;
-- the one job which may fail, and no step of another job which could hide a failure;
+  build, `latest-engine` and `latest-vanillabp` also after a failed one, and only on `main`;
+- the two jobs which may fail, and no step of another job which could hide a failure;
+- the build of `latest-vanillabp`, which is the build of `pinned-engine` with the profile and the
+  two versions, and the POMs, which name VanillaBP by those two properties alone and no repository
+  outside the profile;
 - the native build reaching its integration test;
 - the blueprints built by the script after the adapter was installed;
 - the permissions and the summary line.
@@ -1226,7 +1268,11 @@ stand-ins for curl, git and date, and the bash of the step `decide` of `what-cha
 workflow holds it. It holds which inputs each job's key is built from, that a key holds from Sunday
 to Saturday, that an input which cannot be read leaves the keys of its jobs empty, that a weekday
 runs only the jobs whose key is new, and that Sunday, a pull request and a person's start run every
-job.
+job. For VanillaBP's newest snapshot it holds which version is the newest, that its `spi-for-java`
+is the one the platform's POM names, that a snapshot which is not newer than the root POM's
+VanillaBP is none to build against, and that a repository which does not answer costs only the time
+set for it. It also runs the step of `latest-vanillabp` which decides whether there is a snapshot to
+build against.
 
 `BlueprintsOverlayTest` applies the overlay to a small checkout of the blueprints' shape in every
 build, and `EnginePinTest#theBlueprintsEngineIsThePin` holds the engine script to the pin.
@@ -1265,9 +1311,12 @@ changes `.github/workflows/release.yaml`, `.github/workflows/settings.xml`, `bin
 `bin/published-artifacts.sh`. Without a tag it rehearses the version the root POM's `revision` leads
 to. It runs every step of `build`, writes each refusal into the run's summary instead of stopping, and
 goes on, so its summary shows what a release of that commit would meet. Today a release would be
-refused for these reasons: the engine pin is a build of the engine's `main`, the POMs name
-VanillaBP's `2.0.0-SNAPSHOT`, and the tag does not exist. The README names the first two exactly
-while the root POM gives them (`ReleaseWorkflowTest#theReadmeNamesTodaysRefusalsWhileTheyHold`).
+refused for two reasons: the engine pin is a build of the engine's `main`, and the tag does not
+exist. A POM which names a snapshot of VanillaBP would be refused as well. The root POM names
+VanillaBP's release `2.0.0`, so that reason does not hold today.
+`ReleaseWorkflowTest#theReadmeNamesTodaysRefusalsWhileTheyHold` holds this paragraph to the root
+POM: it names the engine pin as a reason exactly while the root POM gives it, and the same for a
+snapshot of VanillaBP.
 A pull request which changes only the root POM's publication settings (`distributionManagement`,
 `deployAtEnd`, the flatten plugin) does not run the dry run, because nearly every update of a
 dependency changes the root POM too; such a change is rehearsed by a dispatch of its branch,
@@ -1283,20 +1332,20 @@ only for a pushed tag, no other workflow which publishes a release, and the root
 which has to stay a snapshot, because `publish-snapshots.yaml` deploys it as it stands. Every job
 writes into the run's summary.
 
-What the first release needs, all of it the maintainers':
+VanillaBP released `spi-for-java` and `adapter-platform-integration` `2.0.0` on Maven Central, and
+`spi-for-java.version` and `adapter-platform.version` of the root POM name that release. What the
+first release still needs, all of it the maintainers':
 
-1. VanillaBP releases `spi-for-java` and `adapter-platform-integration` `2.0.0` on Maven Central, and
-   `spi-for-java.version` and `adapter-platform.version` of the root POM name that release.
-2. The engine pin moves to an engine release, as the section
+1. The engine pin moves to an engine release, as the section
    [Supported engine version](#supported-engine-version) says, and `renovate.json` gets the entry
    which follows the engine's releases (section [Dependency updates](#dependency-updates)).
-3. In the same pull request, the README's sections [Dependencies](#dependencies),
+2. In the same pull request, the README's sections [Dependencies](#dependencies),
    [Using the snapshots](#using-the-snapshots) and this one, and the wiki's page `Home` in `wiki/`,
    name `2.0.0` and the engine release instead of `2.0.0-SNAPSHOT` and "not released yet".
    `ReleaseWorkflowTest#theReadmeNamesTodaysRefusalsWhileTheyHold` fails while this section still
    names a reason which no longer holds.
-4. A dispatch of the dry run on `main` shows no refusal but the missing tag.
-5. An annotated tag `v2.0.0` with the release's notes is pushed on a commit of `main`. The workflow
+3. A dispatch of the dry run on `main` shows no refusal but the missing tag.
+4. An annotated tag `v2.0.0` with the release's notes is pushed on a commit of `main`. The workflow
    releases the commit of any tag `v*`, so a tag ruleset which lets only maintainers create `v*`
    tags, and an environment with required reviewers for the job `publish`, are recommended; both
    are settings of the repository. `UPGRADE.md` already says that there is nothing to upgrade from.
