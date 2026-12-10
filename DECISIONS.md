@@ -634,9 +634,8 @@ an operator starts the workflow again. The risk is accepted, because it needs a 
 seconds after a deployment, while the permanent answer saves every application which starts against
 the wrong engine from an outbox repeating a start for as long as it keeps the entry.
 
-*Since the engine's release `v1.11.0` a start is answered with `409` where an operator archived the
-process. Archiving cannot be undone, so only a deployment of a changed model changes that answer, and
-the `409` of a start is permanent for the same reason as its `404`.*
+*"Everything else may be repeated" is superseded in part by decision 73: the `409` of a start is
+permanent as well.*
 
 ### 31. `history-time-to-live` is sent in whole seconds, and `PT0S` is sent too
 
@@ -2351,3 +2350,22 @@ is built with itself, and the overlay leaves that alone. While the blueprints fo
 root POM named a snapshot. Where the blueprints name a release, a new snapshot runs them once more
 than needed. `NightlyChangeDetectionTest` and `NightlyWorkflowTest` hold the input, the keys and the
 job.
+
+### 73. A start of an archived process is permanent
+
+Since its release `v1.11.0` the engine lets an operator archive a process. Every version of it starts
+no workflow any more, and archiving cannot be undone. The engine answers a start of such a process
+(`POST /v1/process-instances`) with `409`, and it gives a start no `409` for another reason.
+
+So the `409` of a start is permanent, like its `404` (decision 30), and for the same reason: only a
+deployment changes the answer, here the one of a changed model, and repeating the start until the
+outbox gives up would only delay the message an operator needs. The start's handler rethrows the
+answer with a message which says that the process was archived and what starts workflows of it again.
+The engine's answer stays the cause, so the classification still reads the status, the method and the
+path, and no text of the engine. An entry which was blocked is started again by an operator, as one
+blocked by a `404` is.
+
+Every other `409` keeps its meaning of decision 30: it says that a job is gone or a lock is lost, and
+one of another call may be repeated. A BPMN file whose process is archived is refused with `409` too.
+That ends the deployment of the workflow module, as every file the engine refuses does, so nothing
+repeats it, and `ZenBpmErrors#refusedAsArchived` only chooses the message.

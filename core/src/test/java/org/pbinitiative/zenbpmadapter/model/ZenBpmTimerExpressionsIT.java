@@ -182,6 +182,7 @@ class ZenBpmTimerExpressionsIT {
         rest.patchVariables(without.key(), Map.of("delay", "PT1H"));
         final var dueBeforeItIsResolved = dueDatesOf(without.key());
         resolve(incidents.getFirst());
+        final var dueOnceItIsResolved = awaitedDueDatesOf(without.key());
 
         assertAll(
                 () -> assertEquals(1, incidents.size()),
@@ -193,7 +194,7 @@ class ZenBpmTimerExpressionsIT {
                         .message()
                         .contains("=delay"), incidents::toString),
                 () -> assertEquals(List.of(), dueBeforeItIsResolved),
-                () -> assertEquals(1, dueDatesOf(without.key()).size()),
+                () -> assertEquals(1, dueOnceItIsResolved.size()),
                 () -> assertEquals(1, dueDatesOf(with.key()).size()),
                 () -> assertEquals(List.of(), rest.incidentsOf(with.key())));
     }
@@ -260,13 +261,16 @@ class ZenBpmTimerExpressionsIT {
 
         final var unmapped = iterationOf(model.formatted("IteratingUnmapped", ""), "IteratingUnmapped", variables);
         final var mapped = iterationOf(model.formatted("IteratingMapped", mapping), "IteratingMapped", variables);
+        // the engine shows an iteration before it runs it
+        final var incidents = eventually(() -> Optional
+                .of(rest.incidentsOf(unmapped))
+                .filter(found -> !found.isEmpty()));
+        final var due = awaitedDueDatesOf(mapped);
 
         assertAll(
-                () -> assertEquals(1, rest
-                        .incidentsOf(unmapped)
-                        .size()),
+                () -> assertEquals(1, incidents.size()),
                 () -> assertEquals(List.of(), dueDatesOf(unmapped)),
-                () -> assertEquals(1, dueDatesOf(mapped).size()));
+                () -> assertEquals(1, due.size()));
     }
 
     @Test
@@ -391,6 +395,12 @@ class ZenBpmTimerExpressionsIT {
             assertTrue(System.nanoTime() < deadline, () -> "nothing was read within %s".formatted(TIMEOUT));
             LockSupport.parkNanos(Duration.ofMillis(100).toNanos());
         }
+    }
+
+    private static List<Instant> awaitedDueDatesOf(final long instanceKey) {
+        return eventually(() -> Optional
+                .of(dueDatesOf(instanceKey))
+                .filter(found -> !found.isEmpty()));
     }
 
     private static List<Instant> dueDatesOf(final long instanceKey) {

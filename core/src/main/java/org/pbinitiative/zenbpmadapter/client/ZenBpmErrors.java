@@ -94,7 +94,7 @@ public final class ZenBpmErrors {
      * deployment wrote to before it answered, so the <code>404</code> is no node lagging behind a
      * deployment, see decision 30 in the repository's DECISIONS.md. It answers <code>409</code> to a
      * start where an operator archived the process. That cannot be undone, so nothing but a
-     * deployment changes it either.
+     * deployment changes it either, see decision 73 in the repository's DECISIONS.md.
      *
      * @param throwable What the call failed with
      * @return Whether no repetition can change the answer

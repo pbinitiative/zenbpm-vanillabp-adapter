@@ -219,8 +219,10 @@ class ZenBpmAggregateChangedIT {
                 .plus(Duration.ofHours(1));
         final var later = leavesAt.plus(Duration.ofDays(1));
         final var instance = start(new Shipment(shipmentId, Shipment.DEPARTURE).leavingAt(leavesAt));
-        awaitTheWaitAt(instance, "WaitToLeave");
-        final var dueBeforeThePush = dueDatesOf(instance);
+        // the engine shows the workflow at the event before it set the timer
+        final var dueBeforeThePush = eventually(() -> Optional
+                .of(dueDatesOf(instance))
+                .filter(found -> !found.isEmpty()), "the timer to be set");
 
         approveAnd(shipmentId, shipment -> processService.aggregateChanged(shipment.leavingAt(later)));
         eventually(() -> later

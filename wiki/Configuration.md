@@ -563,8 +563,9 @@ not even where they cannot be read (`ReceivedJobTest#aJobWithoutAJsonObjectHasNo
 
 An operator can archive a process at the engine (`POST /v1/process-definitions/{key}/archive`). That
 stops the process for good: the engine cancels its workflows, which tells the application nothing
-([GAPS 9](Deviations#gaps-9-a-cancelled-workflow-tells-nobody)), and it starts no new ones. For an
-application which still brings the process along this means:
+([GAPS 9](Deviations#gaps-9-a-cancelled-workflow-tells-nobody)), and it starts no new ones. A
+workflow of the process which a call activity of another process started is not cancelled: it is part
+of the calling workflow and runs on. For an application which still brings the process along this means:
 
 - `startWorkflow` is refused, its outbox entry is blocked after the first attempt, and the message
   says why (`ZenBpmErrorsIT#aStartOfAnArchivedProcessIsPermanent`).

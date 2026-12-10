@@ -627,16 +627,10 @@ class ZenBpmWorkflowLifecycleTest {
 
         post("introspect/messages/shipments/%s?scenario=departure&leavesAt=%s".formatted(id, leavesAt));
         final var instanceKey = awaitTheRootOf(id);
-        await(() -> waitingElementsOf(instanceKey).contains("WaitToLeave"), "the shipment '%s' to wait".formatted(
-                id));
+        final var dueDates = await(() -> Optional
+                .of(dueDatesOf(instanceKey))
+                .filter(found -> !found.isEmpty()), "the timer of shipment '%s' to be set".formatted(id));
 
-        final var dueDates = new ArrayList<Instant>();
-        ENGINE
-                .json("/v1/process-instances/%s/event-subscriptions/timers".formatted(instanceKey))
-                .path("items")
-                .forEach(timer -> dueDates.add(Instant.parse(timer
-                        .path("dueDate")
-                        .asText())));
         assertEquals(List.of(leavesAt), dueDates);
     }
 
@@ -1029,6 +1023,17 @@ class ZenBpmWorkflowLifecycleTest {
     }
 
     // the elements an instance is in now
+    private static List<Instant> dueDatesOf(final String instanceKey) {
+        final var dueDates = new ArrayList<Instant>();
+        ENGINE
+                .json("/v1/process-instances/%s/event-subscriptions/timers".formatted(instanceKey))
+                .path("items")
+                .forEach(timer -> dueDates.add(Instant.parse(timer
+                        .path("dueDate")
+                        .asText())));
+        return dueDates;
+    }
+
     private static List<String> waitingElementsOf(final String instanceKey) {
         final var waiting = new ArrayList<String>();
         ENGINE
