@@ -128,13 +128,12 @@
     <testcontainers.version>2.0.5</testcontainers.version>
     <!-- The ZenBPM engine this adapter is written and tested against, see decision 15 in the
          repository's DECISIONS.md: an engine release, the commit its tag points at and the digest
-         of its image, which 'bin/release.sh engine' holds to one another, see decision 66.
-         Supported means tested, so this release and nothing newer. The three
-         move together, in one commit with the copies of api.yaml and zenbpm.proto in core,
-         whose headers name the same two values, and with the README's table. These are the
-         values the build reads; EnginePinTest fails where a header or the table names
-         others. The image is written without a tag in front
-         of the '@', because Testcontainers refuses 'name:tag@digest'. -->
+         of its image, which 'bin/release.sh engine' holds to one another, see decision 66 in
+         the repository's DECISIONS.md. Supported means tested, so this release and nothing newer.
+         The three move together, in one commit with the copies of api.yaml and zenbpm.proto in
+         core, whose headers name the commit and the image, and with the README's table. These
+         are the values the build reads; EnginePinTest fails where a header, the table or the
+         wiki's page Home names others. The image is written without a tag in front of the '@', because Testcontainers refuses 'name:tag@digest'. -->
     <zenbpm.version>v1.11.0</zenbpm.version>
     <zenbpm.commit>b04e7d0fa7f152325dfa26d0525547333e529540</zenbpm.commit>
     <zenbpm.image>ghcr.io/pbinitiative/zenbpm@sha256:3a24330e5c842d16f5b5893179d94320c0d3a9f6b52335a06053106197203d0d</zenbpm.image>

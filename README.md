@@ -61,17 +61,17 @@ the architecture and the implementation plan the adapter was built from are in
 ## Supported engine version
 
 The adapter is tested against exactly one ZenBPM engine release, and supports that one: tested, not
-newer (decision 15 in [`DECISIONS.md`](./DECISIONS.md)). Today it is ZenBPM `v1.11.0`, the first
-release with the execution listeners the adapter hears of a workflow's start through (decision 70)
-and with timers written as FEEL expressions.
-A release of the adapter refuses an engine pin which is no engine release, see
-[Releasing](#releasing).
+newer (decision 15 in [`DECISIONS.md`](./DECISIONS.md)). The table below names it. ZenBPM `v1.11.0`
+was the first release with the execution listeners the adapter hears of a workflow's start through
+(decision 70) and with timers written as FEEL expressions. A release of the adapter refuses an
+engine pin which is no engine release, see [Releasing](#releasing).
 
 In a cluster, every engine node runs the pinned release before an application deploys. An engine built
 before the execution listeners were merged (commit `1508d552`) ignores the start listener the
 adapter writes into every model (decision 70), so a partition led by such a node would lose every
-start without a word. An engine before `v1.11.0` reads a timer written as an expression as a literal,
-and the workflow ends up with an incident. The adapter checks neither.
+start without a word. An engine before `v1.11.0` reads a timer written as an expression as a literal:
+a workflow which reaches it gets an incident, and a start event whose cycle is an expression starts
+no workflow. The adapter checks neither.
 
 | Pinned  |                                                 Value                                                 |
 |---------|-------------------------------------------------------------------------------------------------------|
@@ -242,11 +242,17 @@ names none ends the start, and a process called on the same aggregate from insid
 body gets the aggregate id carried into that body.
 
 A timer written as a FEEL expression is reported like the other expressions and reaches the engine as
-it was written. The adapter has no check of its own for it: the engine refuses an expression which is
-no FEEL, and one on a start event of the process which it cannot evaluate without a workflow, while
-the file is deployed, naming the element (`ZenBpmTimerExpressionsIT`). It evaluates any other
-expression once, when the workflow reaches the timer
-(`ZenBpmAggregateChangedIT#aTimerReadsTheAggregateOnce`).
+it was written. What is wrong as it is written is refused with everything else: an empty expression,
+a second `=`, and a duration on a start event of the process. Whether the rest is FEEL, and whether
+the engine can evaluate it on a start event of the process, where no workflow exists yet, takes a
+parser the adapter does not have. The engine refuses such a file itself, naming one element, and the
+files sent before it stay deployed (`ZenBpmTimerExpressionsIT`). Any other expression is evaluated
+once, when the timer is created, so a push does not move a timer
+(`ZenBpmAggregateChangedIT#aTimerReadsTheAggregateOnce`). For an event sub-process of the process
+itself that is while the engine creates the workflow. Where a timer starts the process, no aggregate
+is built by then, so the start warns about such a model
+(`ZenBpmDeploymentWiringTest#aTimerReadBeforeTheAggregateIsBuiltIsAWarning`). A timer on the start
+event of an embedded sub-process, which the engine never waits for, is refused.
 
 Execution listeners are checked as the engine checks them, so a file the engine would refuse ends
 the start with a message naming every element (`ZenBpmListenerModelsIT`). The engine runs `start` and
@@ -654,21 +660,20 @@ adapter id, so a start reads each model once (decision 56).
 
 The viewer/history API is read from the engine (decision 57). A process definition's id is its key
 at the engine, and its BPMN is the model as the engine holds it, with the end markers and the start
-listeners the adapter wrote.
-The workflow of an aggregate is found by its business key: one which runs, else the one created
-last; under `message-start-lookup: scan` a running workflow a message started is found by its id
-variable, as the probes find it. A read which finds nothing is repeated within
-`workflow-visibility-timeout`, and a workflow the engine started by a timer, or by a message outside
-the scan, which has no business key, is unknown to the viewer. Its definitions are the one it runs
-on and, for each call activity, the one the engine would start now: the latest version, the version
-the call activity names, or the one which carries the tag it names. Its history merges the elements
-of its embedded sub-processes, event sub-processes and multi-instance elements, which the engine
-keeps in instances of their own, reports an event sub-process as `EVENT_SUB_PROCESS` and the entry
-of a multi-instance element as `MULTI_INSTANCE`, leaves the adapter's markers out, carries the
-message of an incident nobody resolved, and names, for a call activity, the instance it started,
-whose history and definitions are read through that context; a context which belongs to another
-workflow is not served. The engine keeps no state of an element, so none is reported as cancelled
-(GAPS 33).
+listeners the adapter wrote. The workflow of an aggregate is found by its business key: one which
+runs, else the one created last; under `message-start-lookup: scan` a running workflow a message
+started is found by its id variable, as the probes find it. A read which finds nothing is repeated
+within `workflow-visibility-timeout`, and a workflow the engine started by a timer, or by a message
+outside the scan, which has no business key, is unknown to the viewer. Its definitions are the one
+it runs on and, for each call activity, the one the engine would start now: the latest version, the
+version the call activity names, or the one which carries the tag it names; a version an operator
+archived is none of them. Its history merges the elements of its embedded sub-processes, event
+sub-processes and multi-instance elements, which the engine keeps in instances of their own, reports
+an event sub-process as `EVENT_SUB_PROCESS` and the entry of a multi-instance element as
+`MULTI_INSTANCE`, leaves the adapter's markers out, carries the message of an incident nobody
+resolved, and names, for a call activity, the instance it started, whose history and definitions are
+read through that context; a context which belongs to another workflow is not served. The engine
+keeps no state of an element, so none is reported as cancelled (GAPS 33).
 
 ### Which phase-two failures are repeated
 
@@ -683,6 +688,7 @@ answers alone, so a failure wrapped by a caller is read like a plain one.
 |------------------------------------------------------------------------|--------------|-------------------------------------------------------------------------------|
 | status `400`, `413` or `415`                                           | permanent    | the request is malformed, too large or of the wrong content type              |
 | status `404` from `POST /v1/process-instances`                         | permanent    | the engine holds no process of that id: nothing deployed it to this engine    |
+| status `409` from `POST /v1/process-instances`                         | permanent    | an operator archived the process, which cannot be undone                      |
 | `NumberFormatException`                                                | permanent    | a key which is not a number never becomes one                                 |
 | status `404` from a call of a job                                      | gone job     | the engine holds no such job                                                  |
 | status `409` from a completion or failure of a job                     | gone job     | the job no longer takes the command: it ended, or a newer delivery decides    |
@@ -698,7 +704,7 @@ not test, tests a row the table does not name, names a row twice or orders the r
 `ZenBpmErrorsIT` makes the pinned engine answer each status of the job, message, lock and start
 rows, `400` and `413`, and checks how each is read.
 
-Only a permanent failure is not repeatable: `ZenBpmErrors.isRepeatable` is false for the first three
+Only a permanent failure is not repeatable: `ZenBpmErrors.isRepeatable` is false for the first four
 rows and true for every other. The three narrower answers, a gone job, nobody waits and a lost lock,
 mean something only to the caller which sent that call, so it asks for them before it asks whether
 to repeat.
@@ -733,9 +739,10 @@ Two switches of the adapter SPI keep their defaults, each for a reason in the en
   the adapter calls repeatable (the table above), so the outbox counts each such attempt and repeats
   it with its backoff; a failure which is not repeatable blocks its entry at once, as before. `BUSY`
   is for a BPMS which refuses a command with a code that says "come back later" before it did
-  anything, and `COLLISION` for one which undid a command that lost a race. The engine has neither answer. Its `503` says that a partition cannot serve the request at the
-  moment, but not that nothing was changed, so it is not `BUSY`. And the `409` it answers to a command of a job says that the job
-  is gone, not that a repetition would win (see the table above).
+  anything, and `COLLISION` for one which undid a command that lost a race. The engine has neither
+  answer. Its `503` says that a partition cannot serve the request at the moment, but not that
+  nothing was changed, so it is not `BUSY`. And the `409` it answers to a command of a job says that
+  the job is gone, not that a repetition would win (see the table above).
 - `identityOfTheBpms` answers `null`, because nothing names an installation of the engine
   (GAPS 35 in [`GAPS.md`](./GAPS.md)). So the core does not compare the engine it meets at startup
   with the one it met before. The adapter derives no identity of its own either, from the key of
@@ -1322,8 +1329,8 @@ changes `.github/workflows/release.yaml`, `.github/workflows/settings.xml`, `bin
 to. It runs every step of `build`, writes each refusal into the run's summary instead of stopping, and
 goes on, so its summary shows what a release of that commit would meet. Today a release would be
 refused for one reason: the tag does not exist. An engine pin which is no engine release and a POM
-which names a snapshot of VanillaBP would be refused as well. The root POM names the engine's release
-`v1.11.0` and VanillaBP's release `2.0.0`, so neither reason holds today.
+which names a snapshot of VanillaBP would be refused as well. The root POM names a release of
+the engine and one of VanillaBP, so neither reason holds today.
 `ReleaseWorkflowTest#theReadmeNamesTodaysRefusalsWhileTheyHold` holds this paragraph to the root
 POM: it names the engine pin as a reason exactly while the root POM gives it, and the same for a
 snapshot of VanillaBP.
@@ -1344,7 +1351,7 @@ writes into the run's summary.
 
 VanillaBP released `spi-for-java` and `adapter-platform-integration` `2.0.0` on Maven Central, and
 `spi-for-java.version` and `adapter-platform.version` of the root POM name that release. The engine
-pin is the engine's release `v1.11.0`. What the first release still needs, all of it the maintainers':
+pin is an engine release as well. What the first release still needs, all of it the maintainers':
 
 1. The README's sections [Dependencies](#dependencies), [Using the snapshots](#using-the-snapshots)
    and this one, and the wiki's page `Home` in `wiki/`, name `2.0.0` instead of `2.0.0-SNAPSHOT` and

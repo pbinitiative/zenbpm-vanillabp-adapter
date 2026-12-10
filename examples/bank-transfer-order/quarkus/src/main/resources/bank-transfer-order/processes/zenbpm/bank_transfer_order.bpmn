@@ -8,7 +8,7 @@
     id="bank-transfer-order" targetNamespace="http://bpmn.io/schema/bpmn">
   <bpmn:message id="Message_PaymentReceived" name="PaymentReceived" />
   <bpmn:process id="bank_transfer_order" name="Order paid by bank transfer" isExecutable="true">
-    <bpmn:documentation>A customer orders and pays by bank transfer. The shop sends the payment instructions and waits for the bank to report the transfer. A customer who has not paid after a while gets a reminder; an order still unpaid at the deadline is cancelled and its stock released. The model waits seconds where a real shop waits days, because the engine takes a timer's duration only as a literal value: a shop would write P7D and P14D.</bpmn:documentation>
+    <bpmn:documentation>A customer orders and pays by bank transfer. The shop sends the payment instructions and waits for the bank to report the transfer. A customer who has not paid after a while gets a reminder; an order still unpaid at the deadline is cancelled and its stock released. The model waits seconds, so you can watch both timers fire, where a real shop waits days: it would write P7D and P14D.</bpmn:documentation>
     <bpmn:startEvent id="OrderPlaced" name="Order placed">
       <bpmn:outgoing>Flow_ToSendPaymentInstructions</bpmn:outgoing>
     </bpmn:startEvent>

@@ -80,7 +80,11 @@
         <zenbpm:in businessKey="=orderId" />
       </bpmn:extensionElements>
     </bpmn:callActivity>
-    <bpmn:endEvent id="Done" />
+    <bpmn:endEvent id="Done">
+      <bpmn:timerEventDefinition id="Done_Definition">
+        <bpmn:timeDuration>=neverRead</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:endEvent>
   </bpmn:process>
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
     <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Orders">

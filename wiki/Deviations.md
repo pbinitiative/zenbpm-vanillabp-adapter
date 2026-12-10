@@ -252,7 +252,7 @@ asks for would close the gap.
 
 ### GAPS 21: No promise that the API stays stable
 
-The engine's API changes between versions, so the adapter is tested against one engine build and
+The engine's API changes between versions, so the adapter is tested against one engine release and
 supports that one ([Home](Home#the-engine-this-adapter-is-tested-against), `EngineUnderTestIT`).
 [README: Supported engine version](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#supported-engine-version)
 
@@ -339,10 +339,12 @@ at the same moment, and such a lost start is lost unseen.
 
 ### GAPS 31: An iteration reads only what its element maps in
 
-A gateway inside a multi-instance body decides on a value of the workflow only where the
-multi-instance element maps it in (`zenbpm:input`). A push of the workflow writes every iteration
-which runs (`ZenBpmAggregateChangedIT#aGlobalPushReachesTheGatewayOfEveryIteration`); an iteration
-which starts later reads the pushed value only through such a mapping.
+A gateway inside a multi-instance body, and a timer there which is written as an expression, read a
+value of the workflow only where the multi-instance element maps it in (`zenbpm:input`,
+`ZenBpmTimerExpressionsIT#aTimerInAnIterationReadsWhatIsMappedIn`). A push of the workflow writes
+every iteration which runs
+(`ZenBpmAggregateChangedIT#aGlobalPushReachesTheGatewayOfEveryIteration`); an iteration which starts
+later reads the pushed value only through such a mapping.
 [README: Pushing a changed aggregate](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#pushing-a-changed-aggregate)
 
 ### GAPS 32: A version tag names one version

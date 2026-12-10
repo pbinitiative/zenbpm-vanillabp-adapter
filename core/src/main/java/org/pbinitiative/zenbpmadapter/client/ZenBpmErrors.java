@@ -41,6 +41,12 @@ public final class ZenBpmErrors {
     private static final Set<Integer> PERMANENT_STATUSES = Set.of(400, 413, 415);
 
     /**
+     * Statuses which refuse a start for good: the engine holds no such process
+     * (<code>404</code>), or an operator archived it (<code>409</code>).
+     */
+    private static final Set<Integer> PERMANENT_STATUSES_OF_A_START = Set.of(404, 409);
+
+    /**
      * Statuses which say that the engine could not be asked rather than what it decided:
      * <code>503</code> is the engine's own answer where a partition cannot serve the request at
      * the moment, <code>502</code> where the cluster could not route it. A proxy in front of the
@@ -69,6 +75,8 @@ public final class ZenBpmErrors {
 
     private static final Pattern START_PATH = Pattern.compile("/v1/process-instances");
 
+    private static final Pattern DEPLOYMENT_PATH = Pattern.compile("/v1/process-definitions");
+
     private static final Pattern VARIABLES_PATH = Pattern.compile("/v1/process-instances/-?\\d+/variables");
 
     private ZenBpmErrors() {
@@ -76,15 +84,17 @@ public final class ZenBpmErrors {
 
     /**
      * Whether another attempt is refused the same way: the engine answered <code>400</code>,
-     * <code>413</code> or <code>415</code>, it answered <code>404</code> to a start
-     * (<code>POST /v1/process-instances</code>), or a key was not a number before anything was
+     * <code>413</code> or <code>415</code>, it answered <code>404</code> or <code>409</code> to a
+     * start (<code>POST /v1/process-instances</code>), or a key was not a number before anything was
      * sent. The list is short on purpose, because repeating is the safe answer for everything
      * else.
      * <p>
      * The engine answers <code>404</code> to a start where it holds no process of the id, which
      * nothing but a deployment changes. It reads the process on the leader of a partition, which a
      * deployment wrote to before it answered, so the <code>404</code> is no node lagging behind a
-     * deployment, see decision 30 in the repository's DECISIONS.md.
+     * deployment, see decision 30 in the repository's DECISIONS.md. It answers <code>409</code> to a
+     * start where an operator archived the process. That cannot be undone, so nothing but a
+     * deployment changes it either.
      *
      * @param throwable What the call failed with
      * @return Whether no repetition can change the answer
@@ -92,8 +102,8 @@ public final class ZenBpmErrors {
     public static boolean permanentFailure(final Throwable throwable) {
         final var answer = answerIn(throwable);
         if (answer instanceof ZenBpmApiException refusal) {
-            return PERMANENT_STATUSES.contains(refusal.getStatus()) || ((refusal.getStatus() == 404) && isPostTo(
-                    START_PATH, refusal));
+            return PERMANENT_STATUSES.contains(refusal.getStatus()) || (PERMANENT_STATUSES_OF_A_START.contains(
+                    refusal.getStatus()) && isPostTo(START_PATH, refusal));
         }
         return answer instanceof NumberFormatException;
     }
@@ -117,6 +127,19 @@ public final class ZenBpmErrors {
      */
     public static boolean isRepeatable(final Throwable throwable) {
         return !permanentFailure(throwable);
+    }
+
+    /**
+     * Whether a BPMN file was refused because its process is archived: the engine answered
+     * <code>409</code> to <code>POST /v1/process-definitions</code>. An operator archives a process
+     * for good, and the engine takes none of its archived versions again, so only a changed model is
+     * deployed.
+     *
+     * @param throwable What the deployment failed with
+     * @return Whether the process of the file is archived
+     */
+    public static boolean refusedAsArchived(final Throwable throwable) {
+        return isPostAnsweredWith(throwable, 409, DEPLOYMENT_PATH);
     }
 
     /**

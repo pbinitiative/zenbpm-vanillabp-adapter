@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -214,25 +215,21 @@ class ZenBpmAggregateChangedIT {
         final var shipmentId = uniqueShipmentId();
         final var leavesAt = Instant
                 .now()
-                .plusSeconds(5);
+                .truncatedTo(ChronoUnit.SECONDS)
+                .plus(Duration.ofHours(1));
         final var later = leavesAt.plus(Duration.ofDays(1));
         final var instance = start(new Shipment(shipmentId, Shipment.DEPARTURE).leavingAt(leavesAt));
         awaitTheWaitAt(instance, "WaitToLeave");
+        final var dueBeforeThePush = dueDatesOf(instance);
 
         approveAnd(shipmentId, shipment -> processService.aggregateChanged(shipment.leavingAt(later)));
         eventually(() -> later
                 .toString()
                 .equals(variableOf(instance, "leavesAt")), "the workflow to carry the later moment");
-        final var waitsStill = waitingElementsOf(instance);
-        final var ended = awaitTheEndOf(instance);
 
         assertAll(
-                () -> assertEquals(Set.of("WaitToLeave"), waitsStill),
-                () -> assertEquals(ProcessInstanceRef.State.COMPLETED, ended.state()),
-                () -> assertEquals(Set.of("Left"), endsOf(instance)),
-                () -> assertTrue(Instant
-                        .now()
-                        .isAfter(leavesAt)));
+                () -> assertEquals(List.of(leavesAt), dueBeforeThePush),
+                () -> assertEquals(List.of(leavesAt), dueDatesOf(instance)));
     }
 
     @DynamicPropertySource
@@ -346,6 +343,18 @@ class ZenBpmAggregateChangedIT {
                         .path("elementId")
                         .asText()));
         return waiting;
+    }
+
+    // when the timers an instance waits for are due, read past the adapter's client, which keeps none
+    private static List<Instant> dueDatesOf(final long instanceKey) {
+        final var dueDates = new ArrayList<Instant>();
+        ENGINE
+                .json("/v1/process-instances/%d/event-subscriptions/timers".formatted(instanceKey))
+                .path("items")
+                .forEach(timer -> dueDates.add(Instant.parse(timer
+                        .path("dueDate")
+                        .asText())));
+        return dueDates;
     }
 
     // the end events the instance passed, from its history

@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -621,20 +622,22 @@ class ZenBpmWorkflowLifecycleTest {
         final var id = uniqueAggregateId();
         final var leavesAt = Instant
                 .now()
-                .plusSeconds(5);
+                .truncatedTo(ChronoUnit.SECONDS)
+                .plus(Duration.ofHours(1));
 
         post("introspect/messages/shipments/%s?scenario=departure&leavesAt=%s".formatted(id, leavesAt));
         final var instanceKey = awaitTheRootOf(id);
         await(() -> waitingElementsOf(instanceKey).contains("WaitToLeave"), "the shipment '%s' to wait".formatted(
                 id));
-        awaitTheEndOfInstance(instanceKey);
 
-        final var visited = visited(instanceKey);
-        assertAll(
-                () -> assertTrue(visited.contains("Left"), visited::toString),
-                () -> assertTrue(Instant
-                        .now()
-                        .isAfter(leavesAt)));
+        final var dueDates = new ArrayList<Instant>();
+        ENGINE
+                .json("/v1/process-instances/%s/event-subscriptions/timers".formatted(instanceKey))
+                .path("items")
+                .forEach(timer -> dueDates.add(Instant.parse(timer
+                        .path("dueDate")
+                        .asText())));
+        assertEquals(List.of(leavesAt), dueDates);
     }
 
     @Test

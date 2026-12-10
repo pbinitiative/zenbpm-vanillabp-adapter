@@ -24,15 +24,19 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.pbinitiative.zenbpmadapter.TestCollaborators;
 import org.pbinitiative.zenbpmadapter.TestScoping;
 import org.pbinitiative.zenbpmadapter.TestStarts;
 import org.pbinitiative.zenbpmadapter.TestWiring;
 import org.pbinitiative.zenbpmadapter.ZenBpmProcessingContext;
 import org.pbinitiative.zenbpmadapter.ZenBpmProcessingContext.WiredProcess;
+import org.pbinitiative.zenbpmadapter.client.CollectedStartupReport;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmAdapterConfiguration;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmClientFactory;
 import org.pbinitiative.zenbpmadapter.client.ZenBpmClientRegistry;
+import org.pbinitiative.zenbpmadapter.client.ZenBpmFindings;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmBpmnModel;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmMarkerTasks;
 import org.pbinitiative.zenbpmadapter.model.ZenBpmModelReader;
@@ -43,6 +47,7 @@ import org.w3c.dom.Element;
 import io.vanillabp.integration.adapter.spi.AdapterCollaborators;
 import io.vanillabp.integration.adapter.spi.NameClashAvoidance;
 import io.vanillabp.integration.adapter.spi.workflowtask.BpmnTaskSpec;
+import io.vanillabp.integration.spi.startup.StartupTopic;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 import io.vanillabp.spi.service.BpmsStartTrigger;
 
@@ -123,6 +128,54 @@ class ZenBpmDeploymentWiringTest {
               </bpmn:process>
             </bpmn:definitions>
             """;
+
+    @ParameterizedTest
+    @CsvSource(textBlock = """
+            <bpmn:timeCycle>R/P1D</bpmn:timeCycle>, true
+            '', false
+            """)
+    @DisplayName("An event sub-process whose timer is an expression is a warning of the start where a timer starts the process, because the engine evaluates it before the aggregate is built")
+    void aTimerReadBeforeTheAggregateIsBuiltIsAWarning(
+        final String startedBy,
+        final boolean warned
+    ) {
+        final var deploymentService = deploymentService(TestCollaborators.of(ADAPTER_ID, TestScoping.of(
+                NameClashAvoidance.USE_PREFIX),
+                TestWiring
+                        .claiming("Order")
+                        .wiring(),
+                TestStarts.everyProcessStartingAWorkflow()));
+        final var report = new CollectedStartupReport();
+        deploymentService.setStartupReport(report);
+
+        wire(deploymentService, "order.bpmn", """
+                <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="order">
+                  <bpmn:process id="Order" isExecutable="true">
+                    <bpmn:startEvent id="Start"><bpmn:outgoing>ToEnd</bpmn:outgoing>%s</bpmn:startEvent>
+                    <bpmn:endEvent id="End"><bpmn:incoming>ToEnd</bpmn:incoming></bpmn:endEvent>
+                    <bpmn:sequenceFlow id="ToEnd" sourceRef="Start" targetRef="End" />
+                    <bpmn:subProcess id="Late" triggeredByEvent="true">
+                      <bpmn:startEvent id="TooLate" isInterrupting="false">
+                        <bpmn:timerEventDefinition><bpmn:timeDate>=deadline</bpmn:timeDate></bpmn:timerEventDefinition>
+                      </bpmn:startEvent>
+                    </bpmn:subProcess>
+                  </bpmn:process>
+                </bpmn:definitions>
+                """.formatted(startedBy.isEmpty() ? ""
+                : "<bpmn:timerEventDefinition>%s</bpmn:timerEventDefinition>".formatted(startedBy)), "Order");
+
+        final var expected = new CollectedStartupReport.Finding("warn", StartupTopic.BPMN_MODELS, ZenBpmFindings
+                .ofProcess(ADAPTER_ID, "shop",
+                        "Order"), """
+                                A timer starts this BPMN process, and the timer of 'TooLate', the start of an event sub-process, is \
+                                written as an expression. ZenBPM evaluates it while it creates the workflow, before VanillaBP \
+                                built the workflow aggregate, so an expression which reads a value of the aggregate leaves an \
+                                incident in every workflow the timer starts, and the timer is never set. An expression which \
+                                reads no value, such as '=now() + duration("PT1H")', works. For one which reads a value, put \
+                                the event sub-process and the elements it watches into an embedded sub-process: the engine \
+                                starts that one after the aggregate was built.""");
+        assertEquals(warned ? List.of(expected) : List.of(), report.findings());
+    }
 
     @Test
     @DisplayName("A claimed process gets every wiring call once, with what the modeller wrote, the version catalog of the adapter id included, and the context remembers its scoped id and the job types this application serves")

@@ -860,8 +860,9 @@ public class ZenBpmRestClient implements AutoCloseable {
         final var bpmnProcessId = definition.bpmnProcessId();
         final var version = definition.version();
         final var versionTag = definition.versionTag();
+        final var archived = definition.archivedAt() != null;
         final var bpmnData = definition.bpmnData();
-        return new ProcessDefinitionRef(key, bpmnProcessId, version, versionTag, bpmnData);
+        return new ProcessDefinitionRef(key, bpmnProcessId, version, versionTag, archived, bpmnData);
     }
 
     private static HistoryEntry historyEntry(final ZenBpmWire.FlowElementHistory entry) {

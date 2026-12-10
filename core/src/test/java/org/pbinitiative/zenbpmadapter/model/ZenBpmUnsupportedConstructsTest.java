@@ -97,6 +97,14 @@ class ZenBpmUnsupportedConstructsTest {
                         <bpmn:intermediateCatchEvent id="Wait">
                           <bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition>
                         </bpmn:intermediateCatchEvent>
+                        <bpmn:startEvent id="Tonight">
+                          <bpmn:timerEventDefinition><bpmn:timeDate>=now()</bpmn:timeDate></bpmn:timerEventDefinition>
+                        </bpmn:startEvent>
+                        <bpmn:subProcess id="Late" triggeredByEvent="true">
+                          <bpmn:startEvent id="TooLate" isInterrupting="false">
+                            <bpmn:timerEventDefinition><bpmn:timeDuration>=patience</bpmn:timeDuration></bpmn:timerEventDefinition>
+                          </bpmn:startEvent>
+                        </bpmn:subProcess>
                         <bpmn:intermediateCatchEvent id="WaitAsLongAsSaid">
                           <bpmn:timerEventDefinition><bpmn:timeDuration>=delay</bpmn:timeDuration></bpmn:timerEventDefinition>
                         </bpmn:intermediateCatchEvent>
@@ -394,6 +402,36 @@ class ZenBpmUnsupportedConstructsTest {
                                 </bpmn:subProcess>
                                 """,
                         REFUSED, "Orders/E (non-interrupting error startEvent)"),
+                Arguments.of("timer written as an empty expression", """
+                        <bpmn:intermediateCatchEvent id="E">
+                          <bpmn:timerEventDefinition><bpmn:timeDate> = </bpmn:timeDate></bpmn:timerEventDefinition>
+                        </bpmn:intermediateCatchEvent>
+                        """, REFUSED, "Orders/E (timeDate with an empty expression)"),
+                Arguments.of("timer written with two equals signs",
+                        """
+                                <bpmn:boundaryEvent id="E" attachedToRef="Pay">
+                                  <bpmn:timerEventDefinition><bpmn:timeCycle>==cycle</bpmn:timeCycle></bpmn:timerEventDefinition>
+                                </bpmn:boundaryEvent>
+                                """,
+                        REFUSED, "Orders/E (timeCycle=\"==cycle\", where one '=' marks an expression)"),
+                Arguments.of("duration written as an expression on a start event of the process",
+                        """
+                                <bpmn:startEvent id="E">
+                                  <bpmn:timerEventDefinition><bpmn:timeDuration>=delay</bpmn:timeDuration></bpmn:timerEventDefinition>
+                                </bpmn:startEvent>
+                                """,
+                        REFUSED,
+                        "Orders/E (timeDuration written as an expression on startEvent of a process, which takes a timeDate or a timeCycle)"),
+                Arguments.of("timer on the start event of an embedded sub-process",
+                        """
+                                <bpmn:subProcess id="Waiting">
+                                  <bpmn:startEvent id="E">
+                                    <bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition>
+                                  </bpmn:startEvent>
+                                </bpmn:subProcess>
+                                """,
+                        RUN_DIFFERENTLY,
+                        "Orders/E (timerEventDefinition on startEvent of an embedded sub-process, which the engine starts without waiting for it)"),
                 Arguments.of("event-based gateway leading to a task", """
                         <bpmn:eventBasedGateway id="E" />
                         <bpmn:sequenceFlow id="ToPay" sourceRef="E" targetRef="Pay" />

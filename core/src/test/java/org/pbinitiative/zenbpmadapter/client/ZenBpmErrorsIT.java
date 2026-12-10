@@ -18,6 +18,12 @@ import static org.pbinitiative.zenbpmadapter.client.ContractFixtures.start;
 import static org.pbinitiative.zenbpmadapter.client.ContractFixtures.uniqueBusinessKey;
 import static org.pbinitiative.zenbpmadapter.client.ContractFixtures.waitingJobOf;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 
@@ -167,6 +173,40 @@ class ZenBpmErrorsIT {
                 () -> assertEquals(404, start.getStatus()),
                 () -> assertTrue(ZenBpmErrors.permanentFailure(start)),
                 () -> assertFalse(ZenBpmErrors.isRepeatable(start)));
+    }
+
+    @Test
+    @DisplayName("A start of a process an operator archived is a 409, and permanent; its model sent again is refused as archived")
+    void aStartOfAnArchivedProcessIsPermanent() throws IOException, InterruptedException {
+        final var bpmn = new String(fixture("contract-task.bpmn"), StandardCharsets.UTF_8)
+                .replace("contract-task", "errors-archived")
+                .getBytes(StandardCharsets.UTF_8);
+        final var key = client
+                .deployBpmn(bpmn)
+                .key();
+        final var process = client
+                .processDefinition(key)
+                .bpmnProcessId();
+        try (var operator = HttpClient.newHttpClient()) {
+            operator.send(HttpRequest
+                    .newBuilder(URI.create("%s/v1/process-definitions/%d/archive".formatted(ENGINE.restAddress(),
+                            key)))
+                    .POST(HttpRequest.BodyPublishers.noBody())
+                    .build(), HttpResponse.BodyHandlers.discarding());
+        }
+
+        final var start = assertThrows(ZenBpmApiException.class, () -> client.createInstance(CreateInstanceRequest
+                .latestVersionOf(process)));
+        final var deployment = assertThrows(ZenBpmApiException.class, () -> client.deployBpmn(bpmn));
+
+        assertAll(
+                () -> assertEquals(409, start.getStatus()),
+                () -> assertTrue(ZenBpmErrors.permanentFailure(start)),
+                () -> assertFalse(ZenBpmErrors.refusedAsArchived(start)),
+                () -> assertTrue(ZenBpmErrors.refusedAsArchived(deployment)),
+                () -> assertTrue(client
+                        .processDefinition(key)
+                        .archived()));
     }
 
     /**

@@ -75,7 +75,8 @@ Every other endpoint of the engine's REST API. A proxy may refuse them all:
   itself;
 - `GET /v1/process-definitions/statistics`;
 - `POST /v1/process-definitions/{key}/archive` and `DELETE /v1/process-definitions/{key}`: stopping
-  and deleting a process is an operator's decision;
+  and deleting a process is an operator's decision, see
+  [what archiving does to an application](Configuration#a-process-an-operator-archived);
 - `POST /v1/process-instances/{key}/cancel`: VanillaBP never cancels a workflow, and the adapter
   cannot tell a cancelled one to anybody ([GAPS 9](Deviations#gaps-9-a-cancelled-workflow-tells-nobody));
 - `DELETE /v1/process-instances/{key}/variables/{variableName}`: a value the aggregate stops sharing
@@ -87,7 +88,7 @@ Every other endpoint of the engine's REST API. A proxy may refuse them all:
 - `POST /v1/jobs/{key}/assign`, `POST /v1/jobs/{key}/retries` and `GET /v1/jobs/{key}/failures`:
   assignees and retries are for operators;
 - `POST /v1/incidents/{key}/resolve`: an incident is resolved by an operator, after which the engine
-  hands the job out again;
+  hands the job out again, or sets the timer the incident is about;
 - `POST /v1/modify/start-process-instance` and `POST /v1/modify/process-instance`;
 - `POST /v1/tests/{nodeId}/start-pprof-server` and `POST /v1/tests/{nodeId}/stop-pprof-server`;
 - `GET /v1/openapi`, which the engine does not serve; only a test of the REST client asks for it

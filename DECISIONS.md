@@ -634,6 +634,10 @@ an operator starts the workflow again. The risk is accepted, because it needs a 
 seconds after a deployment, while the permanent answer saves every application which starts against
 the wrong engine from an outbox repeating a start for as long as it keeps the entry.
 
+*Since the engine's release `v1.11.0` a start is answered with `409` where an operator archived the
+process. Archiving cannot be undone, so only a deployment of a changed model changes that answer, and
+the `409` of a start is permanent for the same reason as its `404`.*
+
 ### 31. `history-time-to-live` is sent in whole seconds, and `PT0S` is sent too
 
 Decided by the implementation pipeline in place of the maintainers, as their policy for the

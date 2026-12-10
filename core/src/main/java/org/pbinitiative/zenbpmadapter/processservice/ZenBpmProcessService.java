@@ -715,6 +715,16 @@ public class ZenBpmProcessService<A> implements MigratableProcessService<A> {
                     .rest()
                     .createInstance(start);
         } catch (final ZenBpmApiException refusal) {
+            if (refusal.getStatus() == 409) {
+                throw new IllegalStateException("""
+                        ZenBPM adapter '%s' cannot start workflow '%s' of workflow module '%s' for aggregate '%s': \
+                        an operator archived the process '%s' at the engine, which cannot be undone. Every further \
+                        attempt is answered the same way, so the start is not repeated and its outbox entry is \
+                        blocked. To start workflows of this process again, deploy a changed model of it, with \
+                        another version tag where it has one."""
+                        .formatted(adapterId, request.bpmnProcessId(), request.workflowModuleId(), request
+                                .workflowAggregateId(), start.bpmnProcessId()), refusal);
+            }
             if (refusal.getStatus() != 404) {
                 throw refusal;
             }

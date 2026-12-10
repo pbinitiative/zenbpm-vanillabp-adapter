@@ -364,6 +364,27 @@ class ZenBpmModelReaderTest {
     }
 
     @Test
+    @DisplayName("The timers read at the start are the expressions on event sub-processes of the process itself: no literal, no start event of the process, and none inside an embedded sub-process")
+    void theTimersReadAtTheStart() {
+        final var timer = "<bpmn:timerEventDefinition><bpmn:timeDate>%s</bpmn:timeDate></bpmn:timerEventDefinition>";
+        final var model = readInline(
+                """
+                        <bpmn:process id="Orders" isExecutable="true">
+                          <bpmn:startEvent id="Nightly">%1$s</bpmn:startEvent>
+                          <bpmn:subProcess id="A" triggeredByEvent="true"><bpmn:startEvent id="Deadline">%1$s</bpmn:startEvent></bpmn:subProcess>
+                          <bpmn:subProcess id="B" triggeredByEvent="1"><bpmn:startEvent id="Reminder">%1$s</bpmn:startEvent></bpmn:subProcess>
+                          <bpmn:subProcess id="C" triggeredByEvent="true"><bpmn:startEvent id="Fixed">%2$s</bpmn:startEvent></bpmn:subProcess>
+                          <bpmn:subProcess id="D">
+                            <bpmn:subProcess id="E" triggeredByEvent="true"><bpmn:startEvent id="Later">%1$s</bpmn:startEvent></bpmn:subProcess>
+                          </bpmn:subProcess>
+                        </bpmn:process>
+                        """
+                        .formatted(timer.formatted(" =deadline "), timer.formatted("2030-01-01T00:00:00Z")));
+
+        assertEquals(List.of("Deadline", "Reminder"), List.copyOf(model.timersReadAtTheStart()));
+    }
+
+    @Test
     @DisplayName("The elements which give a workflow a second token are collected, an activity leaving on two flows and flags spelt as Go reads them included (an empty one is false); their sequential or interrupting siblings are not")
     void theElementsWhichGiveASecondToken() {
         final var model = readOne("concurrent-tokens.bpmn");

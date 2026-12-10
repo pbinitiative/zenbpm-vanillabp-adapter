@@ -4,6 +4,7 @@
  */
 package org.pbinitiative.zenbpmadapter.coverage;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -52,6 +53,12 @@ class EnginePinTest {
     /** An image by digest, in a table, a link, code or the element of a POM. */
     private static final Pattern ANY_IMAGE = Pattern.compile("[^\\s`|(<>]+@sha256:[0-9a-f]{64}");
 
+    private static final Pattern RELEASE_OF_THE_POM = Pattern.compile("<zenbpm\\.version>([^<]+)</zenbpm\\.version>");
+
+    private static final Pattern RELEASE_OF_THE_README = Pattern.compile("(?m)^\\| release +\\| `([^`]+)` +\\|$");
+
+    private static final Pattern RELEASE_OF_THE_WIKI = Pattern.compile("It is ZenBPM `([^`]+)`");
+
     /** The image a <code>docker run</code> starts: the last word of the command. */
     private static final Pattern IMAGE_OF_A_COMMAND = Pattern.compile("(?m)^docker run [^\\n]*[ \\t](\\S+)[ \\t]*$");
 
@@ -77,6 +84,18 @@ class EnginePinTest {
         final var section = readme.substring(start, (end < 0) ? readme.length() : end);
 
         assertNamesThePin("the section 'Supported engine version' of README.md", section);
+    }
+
+    @Test
+    @DisplayName("The README's table and the wiki's page Home name the engine release of the root POM, so an update of the release alone is seen")
+    void theDocumentationNamesTheRelease() throws IOException {
+        final var pinned = releases(RELEASE_OF_THE_POM, "pom.xml");
+
+        assertAll(
+                () -> assertEquals(pinned, releases(RELEASE_OF_THE_README, "README.md"),
+                        "The row 'release' of the README's table names 'zenbpm.version' of the root POM."),
+                () -> assertEquals(pinned, releases(RELEASE_OF_THE_WIKI, "wiki/Home.md"),
+                        "'It is ZenBPM ...' on the wiki's page Home names 'zenbpm.version' of the root POM."));
     }
 
     @Test
@@ -207,6 +226,18 @@ class EnginePinTest {
                         + "updates the README's table, the wiki's page Home and the headers of both engine copies in the same "
                         + "commit, see the README, section 'Supported engine version'.")
                         .formatted(place, images, IMAGE));
+    }
+
+    // the release a file names, none where it names none, as while the pin is a build of the engine's main
+    private static Set<String> releases(
+        final Pattern pattern,
+        final String file
+    ) throws IOException {
+        return pattern
+                .matcher(Files.readString(ROOT.resolve(file)))
+                .results()
+                .map(release -> release.group(1))
+                .collect(Collectors.toSet());
     }
 
     private static Set<String> everyMatch(

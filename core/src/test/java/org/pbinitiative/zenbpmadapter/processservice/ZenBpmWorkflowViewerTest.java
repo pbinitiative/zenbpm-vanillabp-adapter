@@ -221,6 +221,28 @@ class ZenBpmWorkflowViewerTest {
     }
 
     @Test
+    @DisplayName("An archived version is none the engine would start: 'latest' is the newest version which is not archived, and a call activity which names an archived version starts nothing")
+    void anArchivedVersionIsNotStarted() {
+        searchFinds(root("completed", 0));
+        holdsTheOrderModel();
+        engine.answers("GET", "/v1/process-definitions", exchange -> FakeEngine.respond(exchange, 200, exchange
+                .getRequestURI()
+                .getRawQuery()
+                .contains("bpmnProcessId=shop__Invoice")
+                        ? definitions(archived(definition(21, "shop__Invoice", 1, "release-1")),
+                                archived(definition(23, "shop__Invoice", 3, null)), definition(22, "shop__Invoice", 2,
+                                        null))
+                        : definitions()));
+
+        final var definitions = processService.getProcessDefinitions("shop", "Order", null, "order-1", null);
+
+        assertEquals(List.of(
+                new ProcessDefinition("11", "Order", "4", null),
+                new ProcessDefinition("22", "Invoice", "2", List.of("InvoiceEach", "Invoice", "InvoiceTwo"))),
+                definitions);
+    }
+
+    @Test
     @DisplayName("Of the workflows of an aggregate the one which runs is shown, else the one created last, and an instance of a sub-process or a multi-instance element carrying the business key is never taken for one")
     void aRunningWorkflowIsShownElseTheNewest() {
         holdsTheOrderModel();
@@ -1220,6 +1242,11 @@ class ZenBpmWorkflowViewerTest {
         } catch (final JsonProcessingException notJson) {
             throw new IllegalArgumentException(notJson);
         }
+    }
+
+    private static String archived(final String definition) {
+        return "%s, \"archivedAt\": \"2026-12-10T12:00:00Z\"}".formatted(definition.substring(0, definition
+                .length() - 1));
     }
 
     private static String definitions(final String... definitions) {

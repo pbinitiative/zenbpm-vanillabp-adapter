@@ -58,6 +58,7 @@ final class ZenBpmWire {
         @JsonProperty(required = true) int version,
         @JsonProperty(required = true) String bpmnProcessId,
         String versionTag,
+        String archivedAt,
         String bpmnData
     ) {
     }

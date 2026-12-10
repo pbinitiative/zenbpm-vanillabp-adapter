@@ -98,7 +98,7 @@ class ZenBpmOpenTaskProbeTest {
     @Test
     @DisplayName("An engine which could not be asked or refused the question, a job of another workflow, and a job whose instance is not known cannot say anything, and are never gone")
     void whatIsNoAnswerCannotSay() {
-        engine.answers("GET", "/v1/jobs/42", 502, "{\"code\":\"BAD_GATEWAY\",\"message\":\"no leader\"}");
+        engine.answers("GET", "/v1/jobs/42", 503, "{\"code\":\"UNAVAILABLE\",\"message\":\"no leader\"}");
         engine.answers("GET", "/v1/jobs/43", 500, "{\"code\":\"TECHNICAL_ERROR\",\"message\":\"broken\"}");
         engine.answers("GET", "/v1/jobs/44", 200, job(OTHER_WORKFLOW, "completed"));
         engine.answers("GET", "/v1/jobs/45", 200, job(999, "completed"));

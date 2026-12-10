@@ -600,6 +600,7 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
             return;
         }
         wiring.reportModelExpressions(workflowModuleId, bpmnProcessId, model.expressions());
+        warnAboutTimersReadTooEarly(workflowModuleId, bpmnProcessId, model);
         refuseJobsOfNoType(wiring, workflowModuleId, filename, bpmnProcessId, model);
         wiring.validateTaskWiring(adapterId, workflowModuleId, bpmnProcessId, Stream
                 .concat(model
@@ -1349,6 +1350,39 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                 MessageStartLookup.START_ROW.configured()));
     }
 
+    // the engine evaluates the timer of an event sub-process of the process itself while it creates
+    // the workflow. One the application starts carries the values of its aggregate by then; for one a
+    // timer starts, the aggregate is built afterwards, when the start is reported
+    private void warnAboutTimersReadTooEarly(
+        final String workflowModuleId,
+        final String bpmnProcessId,
+        final ZenBpmBpmnModel model
+    ) {
+        final var startedByATimer = model
+                .startEvents()
+                .stream()
+                .anyMatch(startEvent -> startEvent.kind() == BpmsStartTrigger.Kind.TIMER);
+        if (!startedByATimer || model
+                .timersReadAtTheStart()
+                .isEmpty()) {
+            return;
+        }
+        findings.warn(StartupTopic.BPMN_MODELS, ZenBpmFindings.ofProcess(adapterId, workflowModuleId,
+                bpmnProcessId),
+                """
+                        A timer starts this BPMN process, and the timer of %s, the start of an event sub-process, is \
+                        written as an expression. ZenBPM evaluates it while it creates the workflow, before VanillaBP \
+                        built the workflow aggregate, so an expression which reads a value of the aggregate leaves an \
+                        incident in every workflow the timer starts, and the timer is never set. An expression which \
+                        reads no value, such as '=now() + duration("PT1H")', works. For one which reads a value, put \
+                        the event sub-process and the elements it watches into an embedded sub-process: the engine \
+                        starts that one after the aggregate was built.""".formatted(model
+                        .timersReadAtTheStart()
+                        .stream()
+                        .map("'%s'"::formatted)
+                        .collect(Collectors.joining(", "))));
+    }
+
     // every start event of the process itself, NONE and MESSAGE included, so the platform can judge
     // the methods which name one; the message names only where every one of them can be read,
     // because the platform checks a start by message against a complete list or not at all
@@ -1377,6 +1411,13 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
         try {
             return call.get();
         } catch (final RuntimeException e) {
+            if (ZenBpmErrors.refusedAsArchived(e)) {
+                throw new IllegalStateException("""
+                        ZenBPM refuses %s: %s. An operator archived this process at the engine, which cannot be \
+                        undone, and the engine takes no archived version again. Change the model, and its version \
+                        tag where it has one, to deploy it as a new version, or take the file out of the workflow \
+                        module.""".formatted(file, ZenBpmErrors.withoutAdapterId(adapterId, e)), e);
+            }
             if (ZenBpmErrors.permanentFailure(e)) {
                 throw new IllegalStateException("""
                         ZenBPM refuses %s: %s. Correct the model where the engine's reason points, or \

@@ -314,20 +314,40 @@ value or the list of values
 
 **A timer** takes a literal, or a FEEL expression which starts with `=` and reads the values the
 aggregate shares, for example `=partnerDeadline` in a `timeDate`
-(`ZenBpmAggregateChangedIT#aTimerReadsTheAggregateOnce`). Share a moment or a period as a text in
-ISO 8601, because VanillaBP asks you to declare a shared value of most other types, see
-[Workflow aggregates](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates).
-What to know about such a timer:
+(`ZenBpmAggregateChangedIT#aTimerReadsTheAggregateOnce`).
 
-- The engine evaluates the expression once, when the workflow reaches the timer. A later change of
-  the aggregate does not move a timer which waits already.
-- An expression which reads a value the workflow does not have is an incident, and an operator
-  resolves it once the value is there (`ZenBpmTimerExpressionsIT#aMissingVariableIsAnIncident`).
+Share a moment as a text, such as what `Instant.toString()` returns. VanillaBP asks you to declare a
+shared value of most other types, see
+[Workflow aggregates](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates).
+The engine does not read every text Java writes (`ZenBpmTimerExpressionsIT#theTextsOfADate`):
+
+- `OffsetDateTime.toString()` leaves the seconds out at a full minute, and the engine refuses
+  `2030-01-01T09:00+01:00`. `DateTimeFormatter.ISO_OFFSET_DATE_TIME` always writes them.
+- `ZonedDateTime.toString()` appends the zone id, which the engine does not read.
+- A text without an offset is read in the time zone of the engine.
+
+When the engine evaluates the expression, and what it reads:
+
+- It evaluates it once, when the timer is created: as the workflow reaches a catch event, as the
+  activity of a boundary event starts, or as the scope of an event sub-process starts. A later change
+  of the aggregate does not move the timer.
+- Inside a multi-instance element it reads the item and what the element maps in, see
+  [GAPS 31](Deviations#gaps-31-an-iteration-reads-only-what-its-element-maps-in).
+- An expression which reads a value the workflow does not have is an incident. An operator writes the
+  value into the instance which has the incident, which inside a sub-process is the instance of the
+  sub-process, and resolves the incident (`ZenBpmTimerExpressionsIT#aMissingVariableIsAnIncident`).
 - The timer of a start event of the process is evaluated while the file is deployed, where there is
-  no workflow yet. It may use `now()`, but the engine refuses one which reads a variable, and one
-  written as a `timeDuration` (`ZenBpmTimerExpressionsIT#theEngineRefuses`).
-- Every engine node has to run ZenBPM `v1.11.0` before such a model is deployed. An older node reads
-  the expression as a literal.
+  no workflow yet. It may use `now()`, but the engine refuses one which reads a value
+  (`ZenBpmTimerExpressionsIT#theEngineRefuses`), and one written as a duration is refused as well
+  (`ZenBpmTimerExpressionsIT#theCheckRefusesWhatTheEngineRefuses`).
+- The timer of an event sub-process directly in the process is evaluated while the engine creates the
+  workflow. Where a timer starts the workflow, its aggregate is built only afterwards, so such an
+  expression reads none of its values. The start warns about it and says how to model it instead
+  (`ZenBpmDeploymentWiringTest#aTimerReadBeforeTheAggregateIsBuiltIsAWarning`). The same happens to a
+  workflow started by a message whose start event maps its variables and leaves the value out.
+
+Every engine node has to run ZenBPM `v1.11.0` before such a model is deployed. An older node reads the
+expression as a literal.
 
 **A version tag** is written as `<zenbpm:versionTag value="..." />` on the process, and the engine
 gives a tag to one version only ([GAPS 32](Deviations#gaps-32-a-version-tag-names-one-version)).
@@ -527,7 +547,8 @@ boots and the failure stands in the block (`ZenBpmUnsupportedModelBootTest`,
 `ZenBpmRefusedFileBootTest`, `ZenBpmEngineWaitTest#aWaitWhichRunsOutSaysEverything`).
 
 The deployment sends one file per request once the engine reports ready, and a start with
-unchanged files keeps the versions the engine holds
+unchanged files keeps the versions the engine holds, unless an operator
+[archived the process](#a-process-an-operator-archived)
 (`ZenBpmDeploymentIT#aWorkflowModuleWithBpmnAndDmnDeploys`). A file the engine refuses ends the
 start with the engine's reason (`ZenBpmRefusedFileBootTest#aRefusedFileEndsTheStart`,
 `ZenBpmDeploymentServiceIT#aFileTheEngineRefusesEndsTheDeployment`). The engine takes one file per
@@ -535,6 +556,22 @@ request, so the files sent before it stay deployed.
 
 No message carries a password or the data of a workflow: the variables of a job are never quoted,
 not even where they cannot be read (`ReceivedJobTest#aJobWithoutAJsonObjectHasNoneOrIsRefused`).
+
+### A process an operator archived
+
+An operator can archive a process at the engine (`POST /v1/process-definitions/{key}/archive`). That
+stops the process for good: the engine cancels its workflows, which tells the application nothing
+([GAPS 9](Deviations#gaps-9-a-cancelled-workflow-tells-nobody)), and it starts no new ones. For an
+application which still brings the process along this means:
+
+- `startWorkflow` is refused, its outbox entry is blocked after the first attempt, and the message
+  says why (`ZenBpmErrorsIT#aStartOfAnArchivedProcessIsPermanent`).
+- The next start of the application sends the unchanged file again, which the engine refuses, so the
+  start ends like one with any other refused file
+  (`ZenBpmDeployingTest#anArchivedProcessNamesTheWayOut`).
+
+So archive a process together with a release of the application which leaves its file out, or which
+brings a changed model with another version tag.
 
 ## What an operator gets to see
 

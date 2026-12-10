@@ -72,6 +72,10 @@ import io.vanillabp.spi.service.BpmsStartTrigger;
  *            none is not in the map
  * @param eventSubProcessStarts For every start event of an event sub-process, wherever it is in
  *            the process, the id of the event sub-process it starts
+ * @param timersReadAtTheStart The ids of the start events of the event sub-processes directly in
+ *            the process whose timer is written as an expression. The engine evaluates them while
+ *            it creates the workflow, and those of an event sub-process inside an embedded
+ *            sub-process only when that one starts.
  */
 public record ZenBpmBpmnModel(
     String filename,
@@ -92,7 +96,8 @@ public record ZenBpmBpmnModel(
     List<MessageReference> messageStarts,
     List<MessageReference> messageCatches,
     Map<String, List<String>> enclosingMultiInstances,
-    Map<String, String> eventSubProcessStarts
+    Map<String, String> eventSubProcessStarts,
+    Set<String> timersReadAtTheStart
 ) {
 
     /**
@@ -104,6 +109,7 @@ public record ZenBpmBpmnModel(
         userTasks = List.copyOf(userTasks);
         catchMessages = inOrder(catchMessages);
         startMessages = inOrder(startMessages);
+        timersReadAtTheStart = inOrder(timersReadAtTheStart);
         startEvents = List.copyOf(startEvents);
         endEventIds = List.copyOf(endEventIds);
         multiInstanceElements = List.copyOf(multiInstanceElements);

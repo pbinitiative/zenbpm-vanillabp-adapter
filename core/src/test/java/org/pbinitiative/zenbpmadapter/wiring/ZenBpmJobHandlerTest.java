@@ -518,8 +518,8 @@ class ZenBpmJobHandlerTest {
     void aCommandFailingWhileTheModuleShutsDownIsNotRepeated(final CapturedOutput output) throws InterruptedException {
         jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
         jobs.takesTheCommands(ROOT);
-        jobs.engine.answers("POST", "/v1/jobs/42/complete", 502,
-                "{\"code\":\"CLUSTER_ERROR\",\"message\":\"no leader\"}");
+        jobs.engine.answers("POST", "/v1/jobs/42/complete", 503,
+                "{\"code\":\"UNAVAILABLE\",\"message\":\"no leader\"}");
         final var invoked = new CountDownLatch(1);
         final var stopped = new CountDownLatch(1);
         jobs.invoker.answers(context -> {
@@ -603,7 +603,7 @@ class ZenBpmJobHandlerTest {
     void aBpmnErrorWhoseJobCannotBeReadIsDone(final CapturedOutput output) {
         jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
         jobs.takesTheCommands(ROOT);
-        jobs.engine.answers("GET", "/v1/jobs/42", 502, "{\"code\":\"BAD_GATEWAY\",\"message\":\"no leader\"}");
+        jobs.engine.answers("GET", "/v1/jobs/42", 503, "{\"code\":\"UNAVAILABLE\",\"message\":\"no leader\"}");
         jobs.invoker.answers(context -> WorkflowTaskOutcome.bpmnError("lost", "lost"));
 
         jobs.runs(JobRunning.job(ROOT));

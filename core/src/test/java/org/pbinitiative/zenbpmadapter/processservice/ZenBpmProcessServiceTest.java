@@ -347,6 +347,36 @@ class ZenBpmProcessServiceTest {
     }
 
     @Test
+    @DisplayName("A start of a process an operator archived is permanent, and its message says what starts it again")
+    void aStartOfAnArchivedProcessIsPermanent() {
+        engine.answers("POST", "/v1/process-instances", 409, """
+                {"code":"CONFLICT","message":"every version of process shop__Order is archived"}""");
+        final var reported = new ArrayList<String>();
+
+        try (var factory = configured(engine.address())) {
+            final var processService = startingProcessService(factory, (
+                module,
+                process) -> null);
+            final var failure = assertThrows(IllegalStateException.class, () -> processService
+                    .phaseOperations()
+                    .get(PhaseOperation.START_WORKFLOW)
+                    .phaseTwo(startRequest(reported)));
+
+            assertAll(
+                    () -> assertEquals(
+                            """
+                                    ZenBPM adapter 'orders' cannot start workflow 'Order' of workflow module 'shop' for aggregate \
+                                    'order-1': an operator archived the process 'shop__Order' at the engine, which cannot be \
+                                    undone. Every further attempt is answered the same way, so the start is not repeated and its \
+                                    outbox entry is blocked. To start workflows of this process again, deploy a changed model of \
+                                    it, with another version tag where it has one.""",
+                            failure.getMessage()),
+                    () -> assertFalse(processService.isPhaseTwoFailureRepeatable(failure)),
+                    () -> assertEquals(List.of(), reported));
+        }
+    }
+
+    @Test
     @DisplayName("A start of a process the engine does not hold is permanent, and its message names module, process, scoped id and deployment-failure")
     void aStartOfAProcessTheEngineDoesNotHoldIsPermanent() {
         engine.answers("POST", "/v1/process-instances", 404, """

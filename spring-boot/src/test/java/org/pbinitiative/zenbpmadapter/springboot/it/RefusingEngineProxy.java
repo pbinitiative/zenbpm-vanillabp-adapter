@@ -28,8 +28,8 @@ import com.sun.net.httpserver.HttpServer;
 
 /**
  * A proxy in front of the engine's REST API which passes every request on, except those a test
- * told it to refuse: it answers them itself, with the status the test chose, as an engine without
- * a leader for the job's partition does with <code>502</code>, or one which failed with
+ * told it to refuse: it answers them itself, with the status the test chose, as a cluster which
+ * cannot route the request does with <code>502</code>, or one which failed with
  * <code>500</code>. So a test makes exactly the call of the adapter fail which its case is about,
  * while everything else the adapter sends reaches the engine, and no switch in the adapter's code
  * is needed for it. A test may also have the answer of a request lost: the request reaches the
