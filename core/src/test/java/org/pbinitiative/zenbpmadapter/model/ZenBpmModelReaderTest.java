@@ -373,19 +373,22 @@ class ZenBpmModelReaderTest {
     }
 
     @Test
-    @DisplayName("Expressions are the values the engine evaluates as FEEL, one per place; literals, timers, completion conditions and names are not")
+    @DisplayName("Expressions are the values the engine evaluates as FEEL, one per place, the timers of a start, catch and boundary event among them; literals, completion conditions and names are not")
     void expressionsAreWhatTheEngineEvaluates() {
         final var model = readOne("expressions.bpmn");
 
         assertEquals(List.of(
+                new ModelExpression("NextHour", ExpressionPlace.TIMER, "=now() + duration(\"PT1H\")", "now() + duration(\"PT1H\")"),
                 new ModelExpression("Flow_Big", ExpressionPlace.SEQUENCE_FLOW_CONDITION, "= amount > 100", "amount > 100"),
                 new ModelExpression("Paid", ExpressionPlace.MESSAGE_CORRELATION_KEY, "=orderId", "orderId"),
+                new ModelExpression("Wait", ExpressionPlace.TIMER, "=delay", "delay"),
                 new ModelExpression("EveryParcel", ExpressionPlace.MULTI_INSTANCE_COLLECTION, "=parcels", "parcels"),
                 new ModelExpression("EveryParcel", ExpressionPlace.SOMEWHERE_ELSE, "=parcel.weight", "parcel.weight"),
                 new ModelExpression("Charge", ExpressionPlace.SOMEWHERE_ELSE, "=maxAttempts", "maxAttempts"),
                 new ModelExpression("Charge", ExpressionPlace.SOMEWHERE_ELSE, "=backoff", "backoff"),
                 new ModelExpression("Charge", ExpressionPlace.INPUT_OR_OUTPUT_MAPPING, "=customer.name", "customer.name"),
                 new ModelExpression("Charge", ExpressionPlace.INPUT_OR_OUTPUT_MAPPING, "=receipt", "receipt"),
+                new ModelExpression("Remind", ExpressionPlace.TIMER, "=if tries < 3 then \"R3/PT1H\" else \"R1/PT1H\"", "if tries < 3 then \"R3/PT1H\" else \"R1/PT1H\""),
                 new ModelExpression("Review", ExpressionPlace.SOMEWHERE_ELSE, "=reviewer", "reviewer"),
                 new ModelExpression("Invoice", ExpressionPlace.SOMEWHERE_ELSE, "=orderId", "orderId")),
                 model.expressions());

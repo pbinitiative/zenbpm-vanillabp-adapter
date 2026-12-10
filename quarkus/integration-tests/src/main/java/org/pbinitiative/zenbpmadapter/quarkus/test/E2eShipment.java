@@ -4,6 +4,8 @@
  */
 package org.pbinitiative.zenbpmadapter.quarkus.test;
 
+import java.time.Instant;
+
 import io.vanillabp.spi.service.NoSyncWithBPMS;
 import io.vanillabp.spi.service.SyncWithBPMS;
 import jakarta.persistence.Entity;
@@ -32,6 +34,11 @@ public class E2eShipment {
      */
     public static final String TASK = "task";
 
+    /**
+     * The path whose timer is written as an expression, which reads when the shipment leaves.
+     */
+    public static final String DEPARTURE = "departure";
+
     @Id
     private String id;
 
@@ -40,6 +47,10 @@ public class E2eShipment {
 
     @SyncWithBPMS
     private boolean approved;
+
+    // a text, because VanillaBP asks to declare a shared value of any other type but a boolean
+    @SyncWithBPMS
+    private String leavesAt;
 
     private String inspection;
 
@@ -53,7 +64,7 @@ public class E2eShipment {
      * A new shipment on a path, not approved.
      *
      * @param id The id, which becomes the business key of its workflow
-     * @param scenario {@link #GATEWAY} or {@link #TASK}
+     * @param scenario {@link #GATEWAY}, {@link #TASK} or {@link #DEPARTURE}
      */
     public E2eShipment(
         final String id,
@@ -90,6 +101,23 @@ public class E2eShipment {
      */
     public String getInspection() {
         return inspection;
+    }
+
+    /**
+     * @return When the shipment leaves, in ISO 8601, <code>null</code> on every path but
+     *         {@link #DEPARTURE}
+     */
+    public String getLeavesAt() {
+        return leavesAt;
+    }
+
+    /**
+     * Sets when the shipment leaves.
+     *
+     * @param moment The moment
+     */
+    public void leaveAt(final Instant moment) {
+        leavesAt = moment.toString();
     }
 
     /**

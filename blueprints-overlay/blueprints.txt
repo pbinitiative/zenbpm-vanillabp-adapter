@@ -22,7 +22,7 @@ blueprints-bpmn/bpmn-multi-instance-task                runs
 blueprints-bpmn/bpmn-process-sections                   runs
 blueprints-bpmn/bpmn-service-task                       runs
 blueprints-bpmn/bpmn-signals                            not-runnable
-blueprints-bpmn/bpmn-timer                              not-runnable
+blueprints-bpmn/bpmn-timer                              runs
 blueprints-bpmn/bpmn-timer-start-event                  not-runnable
 blueprints-bpmn/bpmn-user-task                          runs
 blueprints-bpmn/bpmn-versioning                         runs
@@ -46,7 +46,7 @@ blueprints-modules/module-process-driver                not-runnable
 blueprints-modules/module-simulator                     not-runnable
 blueprints-modules/module-single                        runs
 blueprints-modules/module-standalone                    runs
-blueprints-modules/module-under-load                    not-runnable
+blueprints-modules/module-under-load                    runs
 blueprints-persistence/persistence-active-record        runs
 blueprints-persistence/persistence-audited-aggregate    runs
 blueprints-persistence/persistence-custom               runs

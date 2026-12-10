@@ -62,14 +62,16 @@ the architecture and the implementation plan the adapter was built from are in
 
 The adapter is tested against exactly one ZenBPM engine release, and supports that one: tested, not
 newer (decision 15 in [`DECISIONS.md`](./DECISIONS.md)). Today it is ZenBPM `v1.11.0`, the first
-release with the execution listeners the adapter hears of a workflow's start through (decision 70).
+release with the execution listeners the adapter hears of a workflow's start through (decision 70)
+and with timers written as FEEL expressions.
 A release of the adapter refuses an engine pin which is no engine release, see
 [Releasing](#releasing).
 
 In a cluster, every engine node runs the pinned release before an application deploys. An engine built
 before the execution listeners were merged (commit `1508d552`) ignores the start listener the
 adapter writes into every model (decision 70), so a partition led by such a node would lose every
-start without a word; the adapter does not check it.
+start without a word. An engine before `v1.11.0` reads a timer written as an expression as a literal,
+and the workflow ends up with an incident. The adapter checks neither.
 
 | Pinned  |                                                 Value                                                 |
 |---------|-------------------------------------------------------------------------------------------------------|
@@ -238,6 +240,13 @@ events, the start messages, the expressions the modeller wrote and the elements 
 workflow a second token are reported, a method which wants the item of an iteration whose element
 names none ends the start, and a process called on the same aggregate from inside a multi-instance
 body gets the aggregate id carried into that body.
+
+A timer written as a FEEL expression is reported like the other expressions and reaches the engine as
+it was written. The adapter has no check of its own for it: the engine refuses an expression which is
+no FEEL, and one on a start event of the process which it cannot evaluate without a workflow, while
+the file is deployed, naming the element (`ZenBpmTimerExpressionsIT`). It evaluates any other
+expression once, when the workflow reaches the timer
+(`ZenBpmAggregateChangedIT#aTimerReadsTheAggregateOnce`).
 
 Execution listeners are checked as the engine checks them, so a file the engine would refuse ends
 the start with a message naming every element (`ZenBpmListenerModelsIT`). The engine runs `start` and

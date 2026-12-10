@@ -49,12 +49,13 @@ import org.w3c.dom.Node;
  * the default. It runs an element with a standard loop once, and never reads a loop cardinality. It takes literally what Camunda 8 evaluates when it starts with
  * <code>=</code>: message names, called processes, job types, decision ids and candidate groups. It
  * never starts a workflow from an event-based gateway, nor from a receive task inside a
- * sub-process. And it fails on a timer written as an expression (it reads ISO 8601 only), on a
- * multi-instance element whose collection is not an expression, on a business key not written as
- * one, on an intermediate throw event without a definition or with a timer, on a called decision
+ * sub-process. And it fails on a multi-instance element
+ * whose collection is not an expression, on a business key not written as one,
+ * on an intermediate throw event without a definition or with a timer, on a called decision
  * bound otherwise than by <code>latest</code> or <code>versionTag</code>, and on a decision id with
  * more than one <code>.</code> where it reads one as <code>&lt;DMN definitions id&gt;.&lt;decision
- * id&gt;</code>.</li>
+ * id&gt;</code>. A timer written as an expression passes: the engine refuses one it can never
+ * evaluate itself, naming the element.</li>
  * <li>what would start a workflow nobody built a workflow aggregate for: a receive task of the
  * process itself with <code>instantiate="true"</code>.</li>
  * <li>an execution listener the model brings itself where the engine runs it. Nothing of the
@@ -402,22 +403,8 @@ public final class ZenBpmUnsupportedConstructs {
                 case "standardLoopCharacteristics" -> runDifferently.add(line(element,
                         "standardLoopCharacteristics, which the engine ignores and runs the element once"));
                 case "multiInstanceLoopCharacteristics" -> checkMultiInstance(element, child);
-                case "timerEventDefinition" -> checkTimer(element, child);
                 default -> {
                     // no other child changes how the engine runs the element
-                }
-            }
-        }
-
-        private void checkTimer(
-            final Element element,
-            final Element timer
-        ) {
-            for (final var time : bpmnChildren(timer)) {
-                if (writtenAsAnExpression(time.getTextContent())) {
-                    runDifferently.add(line(element,
-                            "%s written as an expression, which the engine cannot read: it reads ISO 8601 only and fails on it"
-                                    .formatted(time.getLocalName())));
                 }
             }
         }

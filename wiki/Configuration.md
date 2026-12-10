@@ -312,6 +312,23 @@ where the table hands every matching rule, so such a mapping reads `=rating.rati
 value or the list of values
 ([GAPS 34](Deviations#gaps-34-a-decision-with-one-named-output-hands-a-context)).
 
+**A timer** takes a literal, or a FEEL expression which starts with `=` and reads the values the
+aggregate shares, for example `=partnerDeadline` in a `timeDate`
+(`ZenBpmAggregateChangedIT#aTimerReadsTheAggregateOnce`). Share a moment or a period as a text in
+ISO 8601, because VanillaBP asks you to declare a shared value of most other types, see
+[Workflow aggregates](https://github.com/vanillabp/adapter-platform-integration/wiki/Workflow-aggregates).
+What to know about such a timer:
+
+- The engine evaluates the expression once, when the workflow reaches the timer. A later change of
+  the aggregate does not move a timer which waits already.
+- An expression which reads a value the workflow does not have is an incident, and an operator
+  resolves it once the value is there (`ZenBpmTimerExpressionsIT#aMissingVariableIsAnIncident`).
+- The timer of a start event of the process is evaluated while the file is deployed, where there is
+  no workflow yet. It may use `now()`, but the engine refuses one which reads a variable, and one
+  written as a `timeDuration` (`ZenBpmTimerExpressionsIT#theEngineRefuses`).
+- Every engine node has to run ZenBPM `v1.11.0` before such a model is deployed. An older node reads
+  the expression as a literal.
+
 **A version tag** is written as `<zenbpm:versionTag value="..." />` on the process, and the engine
 gives a tag to one version only ([GAPS 32](Deviations#gaps-32-a-version-tag-names-one-version)).
 

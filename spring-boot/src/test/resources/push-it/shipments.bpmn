@@ -14,6 +14,7 @@
       <bpmn:outgoing>Flow_ToPacking</bpmn:outgoing>
       <bpmn:outgoing>Flow_ToBoxing</bpmn:outgoing>
       <bpmn:outgoing>Flow_ToInspection</bpmn:outgoing>
+      <bpmn:outgoing>Flow_ToWaitToLeave</bpmn:outgoing>
       <bpmn:outgoing>Flow_ToRate</bpmn:outgoing>
     </bpmn:exclusiveGateway>
     <bpmn:callActivity id="Rate" name="Rate the shipment">
@@ -151,6 +152,20 @@
     <bpmn:endEvent id="Inspected">
       <bpmn:incoming>Flow_ToInspected</bpmn:incoming>
     </bpmn:endEvent>
+    <bpmn:intermediateCatchEvent id="WaitToLeave" name="Until it leaves">
+      <bpmn:incoming>Flow_ToWaitToLeave</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToLeft</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="WaitToLeave_Definition">
+        <bpmn:timeDate>=leavesAt</bpmn:timeDate>
+      </bpmn:timerEventDefinition>
+    </bpmn:intermediateCatchEvent>
+    <bpmn:endEvent id="Left">
+      <bpmn:incoming>Flow_ToLeft</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_ToWaitToLeave" sourceRef="Scenario" targetRef="WaitToLeave">
+      <bpmn:conditionExpression>=scenario = "departure"</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_ToLeft" sourceRef="WaitToLeave" targetRef="Left" />
     <bpmn:sequenceFlow id="Flow_ToScenario" sourceRef="Ordered" targetRef="Scenario" />
     <bpmn:sequenceFlow id="Flow_ToWaitToShip" sourceRef="Scenario" targetRef="WaitToShip">
       <bpmn:conditionExpression>=scenario = "gateway"</bpmn:conditionExpression>
@@ -245,6 +260,9 @@
       <bpmndi:BPMNShape id="InspectedAndHeld_di" bpmnElement="InspectedAndHeld">
         <dc:Bounds x="762" y="876" width="36" height="36" />
       </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="WaitToLeave_di" bpmnElement="WaitToLeave">
+        <dc:Bounds x="579" y="992" width="36" height="36" />
+      </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Rated_di" bpmnElement="Rated">
         <dc:Bounds x="895" y="80" width="36" height="36" />
       </bpmndi:BPMNShape>
@@ -259,6 +277,9 @@
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Inspected_di" bpmnElement="Inspected">
         <dc:Bounds x="895" y="438" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Left_di" bpmnElement="Left">
+        <dc:Bounds x="895" y="524" width="36" height="36" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Shipped_di" bpmnElement="Shipped">
         <dc:Bounds x="998" y="80" width="36" height="36" />
@@ -333,6 +354,18 @@
         <di:waypoint x="732" y="815" />
         <di:waypoint x="732" y="894" />
         <di:waypoint x="762" y="894" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToWaitToLeave_di" bpmnElement="Flow_ToWaitToLeave">
+        <di:waypoint x="306" y="105" />
+        <di:waypoint x="442" y="105" />
+        <di:waypoint x="442" y="1010" />
+        <di:waypoint x="579" y="1010" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToLeft_di" bpmnElement="Flow_ToLeft">
+        <di:waypoint x="615" y="1010" />
+        <di:waypoint x="755" y="1010" />
+        <di:waypoint x="755" y="542" />
+        <di:waypoint x="895" y="542" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_ToScenario_di" bpmnElement="Flow_ToScenario">
         <di:waypoint x="196" y="98" />

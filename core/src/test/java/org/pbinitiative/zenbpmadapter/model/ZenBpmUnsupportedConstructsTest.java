@@ -82,7 +82,7 @@ class ZenBpmUnsupportedConstructsTest {
     }
 
     @Test
-    @DisplayName("What ZenBPM runs as modelled passes: an expression at a gateway, a default flow without one, a literal timer, a message throw event, a receive task waiting for a message, flags spelt as Go reads them, a blank condition, an unknown element without flows, an event definition on a task, which the engine never reads, a decision named with the id of its DMN definitions, a decision id the engine does not split, a non-interrupting message start event of an event sub-process")
+    @DisplayName("What ZenBPM runs as modelled passes: an expression at a gateway, a default flow without one, a literal timer and one written as an expression, a message throw event, a receive task waiting for a message, flags spelt as Go reads them, a blank condition, an unknown element without flows, an event definition on a task, which the engine never reads, a decision named with the id of its DMN definitions, a decision id the engine does not split, a non-interrupting message start event of an event sub-process")
     void whatZenBpmRunsPasses() {
         assertDoesNotThrow(() -> ZenBpmUnsupportedConstructs.check("shop",
                 model("""
@@ -96,6 +96,9 @@ class ZenBpmUnsupportedConstructsTest {
                         </bpmn:sequenceFlow>
                         <bpmn:intermediateCatchEvent id="Wait">
                           <bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition>
+                        </bpmn:intermediateCatchEvent>
+                        <bpmn:intermediateCatchEvent id="WaitAsLongAsSaid">
+                          <bpmn:timerEventDefinition><bpmn:timeDuration>=delay</bpmn:timeDuration></bpmn:timerEventDefinition>
                         </bpmn:intermediateCatchEvent>
                         <bpmn:intermediateThrowEvent id="Announce"><bpmn:messageEventDefinition /></bpmn:intermediateThrowEvent>
                         <bpmn:intermediateThrowEvent id="Jump"><bpmn:linkEventDefinition name="there" /></bpmn:intermediateThrowEvent>
@@ -818,14 +821,6 @@ class ZenBpmUnsupportedConstructsTest {
                           </zenbpm:taskListeners>
                         </bpmn:extensionElements>
                         """, REFUSED, "Orders/Orders (task listener, which the engine refuses on every element)"),
-                Arguments.of("timer written as an expression",
-                        """
-                                <bpmn:intermediateCatchEvent id="E">
-                                  <bpmn:timerEventDefinition><bpmn:timeDuration>=delay</bpmn:timeDuration></bpmn:timerEventDefinition>
-                                </bpmn:intermediateCatchEvent>
-                                """,
-                        RUN_DIFFERENTLY,
-                        "Orders/E (timeDuration written as an expression, which the engine cannot read: it reads ISO 8601 only and fails on it)"),
                 Arguments.of("intermediate throw event without an event definition", """
                         <bpmn:intermediateThrowEvent id="E" />
                         """, RUN_DIFFERENTLY,

@@ -4,6 +4,7 @@
  */
 package org.pbinitiative.zenbpmadapter.quarkus.test;
 
+import java.time.Instant;
 import java.util.Map;
 
 import io.vanillabp.integration.spi.TaskDeliveryLog;
@@ -143,7 +144,9 @@ public class E2eMessageIntrospection {
      * Starts the workflow of a new shipment.
      *
      * @param id The id of the shipment
-     * @param scenario {@link E2eShipment#GATEWAY} or {@link E2eShipment#TASK}
+     * @param scenario {@link E2eShipment#GATEWAY}, {@link E2eShipment#TASK} or
+     *            {@link E2eShipment#DEPARTURE}
+     * @param leavesAt When the shipment leaves, for {@link E2eShipment#DEPARTURE} only
      * @return The id
      */
     @POST
@@ -151,9 +154,14 @@ public class E2eMessageIntrospection {
     @Transactional
     public Map<String, Object> startShipment(
         @PathParam("id") final String id,
-        @QueryParam("scenario") final String scenario
+        @QueryParam("scenario") final String scenario,
+        @QueryParam("leavesAt") final String leavesAt
     ) {
-        shipments.start(new E2eShipment(id, scenario));
+        final var shipment = new E2eShipment(id, scenario);
+        if (leavesAt != null) {
+            shipment.leaveAt(Instant.parse(leavesAt));
+        }
+        shipments.start(shipment);
         return Map.of("id", id);
     }
 

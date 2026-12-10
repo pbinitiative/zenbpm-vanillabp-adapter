@@ -52,7 +52,8 @@ import io.vanillabp.spi.process.ProcessService;
  * value, in the root, inside an embedded sub-process and inside every iteration of a multi-instance
  * sub-process, each of which reads a copy of its own, but not inside a workflow the root called on
  * an aggregate of its own; a push into the scope of a task writes the instance the task waits in
- * and leaves the root as it was.
+ * and leaves the root as it was; and a timer written as an expression waits for the moment the
+ * aggregate shared when the workflow reached it, whatever a push writes afterwards.
  * <p>
  * The application {@link PushItApplication} runs with <code>push-it.yaml</code>. Its process
  * <code>Shipments</code> has a path per scenario of {@link Shipment}, each of which decides on
@@ -207,6 +208,33 @@ class ZenBpmAggregateChangedIT {
                 () -> assertEquals(Set.of("RatedAndHeld"), endsOf(rating)));
     }
 
+    @Test
+    @DisplayName("A timer written as an expression waits until the moment the aggregate shares, and a push of a later moment does not move it")
+    void aTimerReadsTheAggregateOnce() {
+        final var shipmentId = uniqueShipmentId();
+        final var leavesAt = Instant
+                .now()
+                .plusSeconds(5);
+        final var later = leavesAt.plus(Duration.ofDays(1));
+        final var instance = start(new Shipment(shipmentId, Shipment.DEPARTURE).leavingAt(leavesAt));
+        awaitTheWaitAt(instance, "WaitToLeave");
+
+        approveAnd(shipmentId, shipment -> processService.aggregateChanged(shipment.leavingAt(later)));
+        eventually(() -> later
+                .toString()
+                .equals(variableOf(instance, "leavesAt")), "the workflow to carry the later moment");
+        final var waitsStill = waitingElementsOf(instance);
+        final var ended = awaitTheEndOf(instance);
+
+        assertAll(
+                () -> assertEquals(Set.of("WaitToLeave"), waitsStill),
+                () -> assertEquals(ProcessInstanceRef.State.COMPLETED, ended.state()),
+                () -> assertEquals(Set.of("Left"), endsOf(instance)),
+                () -> assertTrue(Instant
+                        .now()
+                        .isAfter(leavesAt)));
+    }
+
     @DynamicPropertySource
     static void theEngine(final DynamicPropertyRegistry registry) {
         registry.add("vanillabp.adapters.zenbpm.rest-address", PROXY::address);
@@ -221,8 +249,12 @@ class ZenBpmAggregateChangedIT {
         final String shipmentId,
         final String scenario
     ) {
-        transactionTemplate
-                .executeWithoutResult(status -> processService.startWorkflow(new Shipment(shipmentId, scenario)));
+        return start(new Shipment(shipmentId, scenario));
+    }
+
+    private long start(final Shipment shipment) {
+        final var shipmentId = shipment.getId();
+        transactionTemplate.executeWithoutResult(status -> processService.startWorkflow(shipment));
         return eventually(() -> rest()
                 .instances(InstanceFilter
                         .anyInstance()

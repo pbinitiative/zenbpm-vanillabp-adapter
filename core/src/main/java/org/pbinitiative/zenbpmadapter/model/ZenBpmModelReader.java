@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -596,8 +597,29 @@ public final class ZenBpmModelReader {
             if (job) {
                 tasks.add(taskOf(element));
             }
+            readTimers(id, element);
             readConcurrency(element);
             readExtensionExpressions(id, element, job || "userTask".equals(kind));
+        }
+
+        // the engine evaluates the date, the duration or the cycle of a timer on these three events,
+        // and reads the text of the element, a CDATA section included, unlike that of a condition
+        private void readTimers(
+            final String elementId,
+            final Element element
+        ) {
+            switch (element.getLocalName()) {
+                case "startEvent", "intermediateCatchEvent", "boundaryEvent" -> bpmnChildren(element,
+                        "timerEventDefinition")
+                        .stream()
+                        .flatMap(timer -> Stream
+                                .of("timeDate", "timeDuration", "timeCycle")
+                                .flatMap(time -> bpmnChildren(timer, time).stream()))
+                        .forEach(time -> addExpression(elementId, ExpressionPlace.TIMER, time.getTextContent()));
+                default -> {
+                    // the engine runs a timer on no other element
+                }
+            }
         }
 
         private BpmnTaskSpec taskOf(final Element element) {

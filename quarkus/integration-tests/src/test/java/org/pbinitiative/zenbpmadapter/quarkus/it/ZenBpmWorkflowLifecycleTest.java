@@ -616,6 +616,28 @@ class ZenBpmWorkflowLifecycleTest {
     }
 
     @Test
+    @DisplayName("A timer written as an expression waits until the moment the aggregate shares")
+    void aTimerReadsTheAggregate() {
+        final var id = uniqueAggregateId();
+        final var leavesAt = Instant
+                .now()
+                .plusSeconds(5);
+
+        post("introspect/messages/shipments/%s?scenario=departure&leavesAt=%s".formatted(id, leavesAt));
+        final var instanceKey = awaitTheRootOf(id);
+        await(() -> waitingElementsOf(instanceKey).contains("WaitToLeave"), "the shipment '%s' to wait".formatted(
+                id));
+        awaitTheEndOfInstance(instanceKey);
+
+        final var visited = visited(instanceKey);
+        assertAll(
+                () -> assertTrue(visited.contains("Left"), visited::toString),
+                () -> assertTrue(Instant
+                        .now()
+                        .isAfter(leavesAt)));
+    }
+
+    @Test
     @DisplayName("A push into the scope of a task writes the instance of the sub-process the task waits in and leaves the root's values as they were; the completion then writes them everywhere")
     void aTaskScopedPushReachesTheChildScope() {
         final var id = uniqueAggregateId();

@@ -175,7 +175,7 @@ anything is deployed, naming every element: conditional, escalation, compensatio
 script and plain tasks, complex gateways, ad-hoc sub-processes and transactions; standard
 loops, completion conditions and loop cardinalities; conditions outside exclusive and inclusive
 gateways or without `=`; values Camunda 8 evaluates as FEEL where the engine takes them as they are
-written (timers, message names, called processes, job types, decision ids, candidate groups); a
+written (message names, called processes, job types, decision ids, candidate groups); a
 called decision bound by `deployment` or named with more than one `.`; task listeners, and execution
 listeners the engine refuses, wherever in the file they sit
 (`ZenBpmUnsupportedConstructsTest#everyConstructIsRefused`). A manual task passes: the engine runs it
