@@ -223,7 +223,6 @@ newer. It is ZenBPM `v1.11.0`:
 
 At startup the adapter asks the engine which commit it runs, and warns where it is another one
 (`ZenBpmEnvironmentInfoTest#anotherCommitIsOneWarning`) or the engine does not say it
-(`ZenBpmEnvironmentInfoTest#anUnknownCommitIsNotCalledAnotherEngine`). The version is not enough:
-builds after a release report the version of that release as well. A newer engine may work; nobody
+(`ZenBpmEnvironmentInfoTest#anUnknownCommitIsNotCalledAnotherEngine`). A newer engine may work; nobody
 tested it. The adapter's nightly build runs its tests against the engine's newest build as well, as an
 early warning (`NightlyWorkflowTest`), and that is no promise either.

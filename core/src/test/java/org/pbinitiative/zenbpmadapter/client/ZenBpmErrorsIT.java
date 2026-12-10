@@ -177,7 +177,7 @@ class ZenBpmErrorsIT {
     }
 
     @Test
-    @DisplayName("A start of a process an operator archived is a 409, and permanent; its model sent again is refused as archived")
+    @DisplayName("A start of a process an operator archived is a 409, and permanent; its model sent again is refused as archived, and a changed one is a new version which starts again")
     void aStartOfAnArchivedProcessIsPermanent() throws IOException, InterruptedException {
         final var bpmn = new String(fixture("contract-task.bpmn"), StandardCharsets.UTF_8)
                 .replace("contract-task", "errors-archived")
@@ -193,6 +193,10 @@ class ZenBpmErrorsIT {
         final var start = assertThrows(ZenBpmApiException.class, () -> client.createInstance(CreateInstanceRequest
                 .latestVersionOf(process)));
         final var deployment = assertThrows(ZenBpmApiException.class, () -> client.deployBpmn(bpmn));
+        final var changed = client.deployBpmn(new String(bpmn, StandardCharsets.UTF_8)
+                .replace("</bpmn:process>", "<bpmn:documentation>changed</bpmn:documentation></bpmn:process>")
+                .getBytes(StandardCharsets.UTF_8));
+        final var startedAgain = client.createInstance(CreateInstanceRequest.latestVersionOf(process));
 
         assertAll(
                 () -> assertEquals(409, start.getStatus()),
@@ -201,7 +205,12 @@ class ZenBpmErrorsIT {
                 () -> assertTrue(ZenBpmErrors.refusedAsArchived(deployment)),
                 () -> assertTrue(client
                         .processDefinition(key)
-                        .archived()));
+                        .archived()),
+                () -> assertTrue(changed.created()),
+                () -> assertFalse(client
+                        .processDefinition(changed.key())
+                        .archived()),
+                () -> assertEquals(2, startedAgain.version()));
     }
 
     @Test

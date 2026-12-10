@@ -579,8 +579,9 @@ For an application which still brings the process along this means:
 
 So to retire a process, archive it together with a release of the application which leaves its file
 out. A release which brings a changed model instead, with another version tag where it has one, deploys
-a new version which is not archived, and workflows of the process start again. To stop that version
-as well, archive the process again.
+a new version which is not archived, and workflows of the process start again
+(`ZenBpmErrorsIT#aStartOfAnArchivedProcessIsPermanent`). To stop that version as well, archive the
+process again.
 
 ## What an operator gets to see
 
