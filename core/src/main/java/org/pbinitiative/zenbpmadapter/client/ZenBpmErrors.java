@@ -42,8 +42,9 @@ public final class ZenBpmErrors {
 
     /**
      * Statuses which say that the engine could not be asked rather than what it decided:
-     * <code>502</code> is the engine's own answer where the node which holds the data could not
-     * be reached; <code>503</code> and <code>504</code> come from a proxy in front of it.
+     * <code>503</code> is the engine's own answer where a partition cannot serve the request at
+     * the moment, <code>502</code> where the cluster could not route it. A proxy in front of the
+     * engine answers both as well, and <code>504</code>.
      */
     private static final Set<Integer> UNAVAILABLE_STATUSES = Set.of(502, 503, 504);
 
@@ -201,10 +202,10 @@ public final class ZenBpmErrors {
 
     /**
      * Whether the engine could not be asked: no answer arrived in time, the connection failed or
-     * broke, an answer could not be read, or the engine (<code>502</code>) or a proxy in front of
-     * it (<code>503</code>, <code>504</code>) answered that the request did not get through. The
-     * engine answers <code>502</code> where the partition of a key has no leader right now, or the
-     * cluster is still forming its partitions.
+     * broke, an answer could not be read, or the engine (<code>502</code>, <code>503</code>) or a
+     * proxy in front of it (<code>504</code> as well) answered that the request did not get
+     * through. The engine answers <code>503</code> where the partition of a key has no leader right
+     * now, or the cluster is still forming its partitions.
      *
      * @param throwable What the call failed with
      * @return Whether the engine could not be asked

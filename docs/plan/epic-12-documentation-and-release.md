@@ -805,6 +805,8 @@ and what was decided:
    the branch `renovate/pbinitiative-zenbpm-1.x`. The release guard of S12.4.1 refuses an adapter
    release whose `zenbpm.commit` and `zenbpm.image` the pull request left behind (decision 66,
    entered by S12.4.1), so a half-completed pull request cannot reach a release.
+
+   *2026-12-10: the entry is in `renovate.json`, with the re-pin to the engine's release `v1.11.0`.*
 7. **The VanillaBP wiki row is NOT requested** (policy). Left to the maintainer, who asks the VanillaBP
    project for it once the adapter is released (a row of a list of adapters "an application adds as
    a dependency" should name a released version). The proposed text, in the two tables of the page
@@ -1009,6 +1011,11 @@ did not fit, and what was decided:
   decision 65). Recommended, as repository settings the pipeline may
   not change: a tag ruleset which lets only maintainers create `v*` tags, and an environment with
   required reviewers for the job `publish`.
+
+  *2026-12-10: steps (1) and (2) are done. The root POM names VanillaBP `2.0.0` (2026-11-30) and the
+  engine's release `v1.11.0`, commit `b04e7d0f`, image digest `sha256:3a24330e...`, which
+  `bin/release.sh engine` accepts. "Releasing" names the missing tag as the only refusal. Steps (3)
+  to (6) are left; of step (3) the engine release is named already.*
 - [x] Checked as far as it can be: "the release workflow is the only path a release takes".
   `ReleaseWorkflowTest#noOtherWayPublishesARelease`: no other workflow uploads, deploys a version of
   its own or creates a GitHub release, only `publish-snapshots.yaml` runs a Maven deploy, and the root
@@ -1115,7 +1122,8 @@ that the pin moves to an engine release before the first release names
 - "Renovate keeps the engine pin honest": NOT MET. While the pin is a `main` commit there is no
   release for Renovate to follow; the `customManagers` entry is ready (S12.3.1, item 6) and goes in
   with the re-pin, the maintainer's step. Until then the nightly's job `latest-engine` warns of an
-  engine change, and `bin/check-engine-copies.sh` keeps the copies honest.
+  engine change, and `bin/check-engine-copies.sh` keeps the copies honest. *Met since 2026-12-10, see
+  the note at S12.3.1, item 6.*
 - "`2.0.0` is published": NOT MET, left to the maintainer as listed above.
 
 **M6 "It ships"**: metrics, the election ITs, the nightly against `:dev`, the native image, coverage

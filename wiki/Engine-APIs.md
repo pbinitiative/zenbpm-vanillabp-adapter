@@ -74,6 +74,8 @@ Every other endpoint of the engine's REST API. A proxy may refuse them all:
   `GET /v1/decision-instances/{key}`: the engine evaluates a decision a business rule task names
   itself;
 - `GET /v1/process-definitions/statistics`;
+- `POST /v1/process-definitions/{key}/archive` and `DELETE /v1/process-definitions/{key}`: stopping
+  and deleting a process is an operator's decision;
 - `POST /v1/process-instances/{key}/cancel`: VanillaBP never cancels a workflow, and the adapter
   cannot tell a cancelled one to anybody ([GAPS 9](Deviations#gaps-9-a-cancelled-workflow-tells-nobody));
 - `DELETE /v1/process-instances/{key}/variables/{variableName}`: a value the aggregate stops sharing

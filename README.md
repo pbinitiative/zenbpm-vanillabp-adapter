@@ -60,24 +60,25 @@ the architecture and the implementation plan the adapter was built from are in
 
 ## Supported engine version
 
-The adapter is tested against exactly one ZenBPM engine build, and supports that one: tested, not
-newer. Today it is a build of the engine's `main`: it was pinned while no engine release carried the
-job lock the adapter's task delivery is built on (decision 15 in [`DECISIONS.md`](./DECISIONS.md)).
-No engine release contains the pinned commit yet. Moving the pin to an engine
-release is the maintainers' step before the adapter's first release, because a release refuses an
-engine pin which is no engine release, see [Releasing](#releasing).
+The adapter is tested against exactly one ZenBPM engine release, and supports that one: tested, not
+newer (decision 15 in [`DECISIONS.md`](./DECISIONS.md)). Today it is ZenBPM `v1.11.0`, the first
+release with the execution listeners the adapter hears of a workflow's start through (decision 70).
+A release of the adapter refuses an engine pin which is no engine release, see
+[Releasing](#releasing).
 
-In a cluster, every engine node runs the pinned build before an application deploys. An engine built
+In a cluster, every engine node runs the pinned release before an application deploys. An engine built
 before the execution listeners were merged (commit `1508d552`) ignores the start listener the
 adapter writes into every model (decision 70), so a partition led by such a node would lose every
 start without a word; the adapter does not check it.
 
-| Pinned |                                                 Value                                                 |
-|--------|-------------------------------------------------------------------------------------------------------|
-| commit | `fe0858f7298b75854655577b0061e2ac4d06188b` (2026-11-25)                                               |
-| image  | `ghcr.io/pbinitiative/zenbpm@sha256:ac0796152a4ac803b74768084e20f0b93391ec8d3f1361726dad2fe2f354c0bb` |
+| Pinned  |                                                 Value                                                 |
+|---------|-------------------------------------------------------------------------------------------------------|
+| release | `v1.11.0`                                                                                             |
+| commit  | `b04e7d0fa7f152325dfa26d0525547333e529540` (2026-12-09)                                               |
+| image   | `ghcr.io/pbinitiative/zenbpm@sha256:3a24330e5c842d16f5b5893179d94320c0d3a9f6b52335a06053106197203d0d` |
 
-The build reads both from `zenbpm.commit` and `zenbpm.image` in the root `pom.xml`. The integration
+The build reads the commit and the image from `zenbpm.commit` and `zenbpm.image` in the root
+`pom.xml`; `zenbpm.version` names the release they belong to. The integration
 tests start that image, and `EngineUnderTestIT` fails when the running container is not that image
 or the engine reports another commit.
 
@@ -92,23 +93,25 @@ The pull-request check runs it, and it fails on any other difference (decision 1
 
 Moving the pin is one commit with these steps:
 
-1. Pull `ghcr.io/pbinitiative/zenbpm:dev` and read its digest and its
-   `org.opencontainers.image.revision` label; `bin/resolve-latest-engine.sh` does both and prints
-   them.
-2. Check that the revision is the head of the engine's `main`, or the newest commit which got an
-   image.
-3. Write the commit and the digest into `zenbpm.commit` and `zenbpm.image` of the root `pom.xml`.
+1. Pull the image of the release, for example `ghcr.io/pbinitiative/zenbpm:v1.11.0`, and read its
+   digest and its `org.opencontainers.image.revision` label.
+   `bin/resolve-latest-engine.sh ghcr.io/pbinitiative/zenbpm:v1.11.0` does both and prints them.
+2. Write the tag, the commit and the digest into `zenbpm.version`, `zenbpm.commit` and
+   `zenbpm.image` of the root `pom.xml`. The image stays pinned by its digest, which the tests ask
+   for.
+3. Run `bin/release.sh engine`. It checks against GitHub and the engine's registry that the three
+   belong together (decision 66 in [`DECISIONS.md`](./DECISIONS.md)).
 4. Copy `openapi/api.yaml` and `pkg/zenclient/proto/zenbpm.proto` of exactly that commit over the
    two copies (`git show <commit>:<path>`). Keep the header of each, with the new commit, date and
    image, and keep the `java_package` line of the proto.
-5. Update the table above, and the commit and the image on the wiki's page `wiki/Home.md`.
+5. Update the table above, the release, the commit and the image on the wiki's page `wiki/Home.md`,
+   and the image in the POMs and the README of [`examples/`](examples).
 6. Run `bin/check-engine-copies.sh` and `mvn install`.
 
-A pin which is an engine release takes the release's tag instead of `ghcr.io/pbinitiative/zenbpm:dev`
-in step 1, and names it in a third property, `zenbpm.version` (for example `v1.9.0`), next to the
-commit the tag points at and the digest of `ghcr.io/pbinitiative/zenbpm:<tag>`. The image stays
-pinned by its digest, which the tests ask for. `bin/release.sh engine` checks that the three belong
-together, against GitHub and the engine's registry (decision 66 in [`DECISIONS.md`](./DECISIONS.md)).
+While a change waits for an engine release, the pin may be a build of the engine's `main` again. Then
+step 1 takes `ghcr.io/pbinitiative/zenbpm:dev`, which the script reads without an argument,
+`zenbpm.version` and its entry in `renovate.json` are removed, step 3 is left out, and the adapter
+cannot be released.
 
 ## Dependencies
 
@@ -721,15 +724,15 @@ Two switches of the adapter SPI keep their defaults, each for a reason in the en
   the adapter calls repeatable (the table above), so the outbox counts each such attempt and repeats
   it with its backoff; a failure which is not repeatable blocks its entry at once, as before. `BUSY`
   is for a BPMS which refuses a command with a code that says "come back later" before it did
-  anything, and `COLLISION` for one which undid a command that lost a race. The engine has neither answer. It refuses no command because it is busy: no
-  status of its REST API says so. And the `409` it answers to a command of a job says that the job
+  anything, and `COLLISION` for one which undid a command that lost a race. The engine has neither answer. Its `503` says that a partition cannot serve the request at the
+  moment, but not that nothing was changed, so it is not `BUSY`. And the `409` it answers to a command of a job says that the job
   is gone, not that a repetition would win (see the table above).
 - `identityOfTheBpms` answers `null`, because nothing names an installation of the engine
   (GAPS 35 in [`GAPS.md`](./GAPS.md)). So the core does not compare the engine it meets at startup
   with the one it met before. The adapter derives no identity of its own either, from the key of
-  the oldest process definition for example: such a value names the installation only for as long
-  as the engine deletes no definition, and an identity which changes ends the start of every
-  application of that engine.
+  the oldest process definition for example: an operator can delete a process with all its versions
+  (`DELETE /v1/process-definitions/{key}`), the oldest definition is then another one, and an
+  identity which changes ends the start of every application of that engine.
 
 `ZenBpmProcessServiceTest#theEngineSaysNeitherBusyNorCollisionNorWhoItIs` holds both. Where the
 engine learns to refuse under load, or to name its installation, the answer changes here and in
@@ -1045,14 +1048,12 @@ every rule says why and still matches an artifact of the build, the image a work
 version and the JDK of the required check are found by a custom manager, and every workflow builds on
 the same JDK.
 
-The engine pin is not Renovate's. While it is a build of the engine's `main`, it moves by hand
-together with the copies of the engine's contract, as the section
-[Supported engine version](#supported-engine-version) says. Once the pin is an engine release, an
-entry which follows the engine's GitHub releases is added to `renovate.json`, and the pull request it
-opens is completed by hand the same way. The plan holds that entry ready (story S12.3.1 in
-[`docs/plan/epic-12-documentation-and-release.md`](./docs/plan/epic-12-documentation-and-release.md)),
-and it finds the release a re-pinned root POM names
-(`RenovateConfigurationTest#theEntryForTheEnginesReleasesFindsTheRelease`).
+Renovate follows the engine's GitHub releases as well, but it moves `zenbpm.version` only. A person
+completes that pull request with the commit, the image and the copies of the engine's contract, as
+the section [Supported engine version](#supported-engine-version) says. Until then
+`bin/release.sh engine` refuses the pin, because the three properties do not belong together.
+`RenovateConfigurationTest#theEntryForTheEnginesReleasesFindsTheRelease` holds the entry of
+`renovate.json` to the release the root POM names.
 
 ## Using the snapshots
 
@@ -1311,9 +1312,9 @@ changes `.github/workflows/release.yaml`, `.github/workflows/settings.xml`, `bin
 `bin/published-artifacts.sh`. Without a tag it rehearses the version the root POM's `revision` leads
 to. It runs every step of `build`, writes each refusal into the run's summary instead of stopping, and
 goes on, so its summary shows what a release of that commit would meet. Today a release would be
-refused for two reasons: the engine pin is a build of the engine's `main`, and the tag does not
-exist. A POM which names a snapshot of VanillaBP would be refused as well. The root POM names
-VanillaBP's release `2.0.0`, so that reason does not hold today.
+refused for one reason: the tag does not exist. An engine pin which is no engine release and a POM
+which names a snapshot of VanillaBP would be refused as well. The root POM names the engine's release
+`v1.11.0` and VanillaBP's release `2.0.0`, so neither reason holds today.
 `ReleaseWorkflowTest#theReadmeNamesTodaysRefusalsWhileTheyHold` holds this paragraph to the root
 POM: it names the engine pin as a reason exactly while the root POM gives it, and the same for a
 snapshot of VanillaBP.
@@ -1333,19 +1334,14 @@ which has to stay a snapshot, because `publish-snapshots.yaml` deploys it as it 
 writes into the run's summary.
 
 VanillaBP released `spi-for-java` and `adapter-platform-integration` `2.0.0` on Maven Central, and
-`spi-for-java.version` and `adapter-platform.version` of the root POM name that release. What the
-first release still needs, all of it the maintainers':
+`spi-for-java.version` and `adapter-platform.version` of the root POM name that release. The engine
+pin is the engine's release `v1.11.0`. What the first release still needs, all of it the maintainers':
 
-1. The engine pin moves to an engine release, as the section
-   [Supported engine version](#supported-engine-version) says, and `renovate.json` gets the entry
-   which follows the engine's releases (section [Dependency updates](#dependency-updates)).
-2. In the same pull request, the README's sections [Dependencies](#dependencies),
-   [Using the snapshots](#using-the-snapshots) and this one, and the wiki's page `Home` in `wiki/`,
-   name `2.0.0` and the engine release instead of `2.0.0-SNAPSHOT` and "not released yet".
-   `ReleaseWorkflowTest#theReadmeNamesTodaysRefusalsWhileTheyHold` fails while this section still
-   names a reason which no longer holds.
-3. A dispatch of the dry run on `main` shows no refusal but the missing tag.
-4. An annotated tag `v2.0.0` with the release's notes is pushed on a commit of `main`. The workflow
+1. The README's sections [Dependencies](#dependencies), [Using the snapshots](#using-the-snapshots)
+   and this one, and the wiki's page `Home` in `wiki/`, name `2.0.0` instead of `2.0.0-SNAPSHOT` and
+   "not released yet".
+2. A dispatch of the dry run on `main` shows no refusal but the missing tag.
+3. An annotated tag `v2.0.0` with the release's notes is pushed on a commit of `main`. The workflow
    releases the commit of any tag `v*`, so a tag ruleset which lets only maintainers create `v*`
    tags, and an environment with required reviewers for the job `publish`, are recommended; both
    are settings of the repository. `UPGRADE.md` already says that there is nothing to upgrade from.

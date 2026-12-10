@@ -2177,6 +2177,10 @@ partitions of `GET /system/status` any more, so the client no longer decodes the
 This supersedes decision 32, which read the partitions after every `502` for a job, because the
 engine at the earlier pin answered `502` for a key of a partition it does not have.
 
+*Since the engine's release `v1.11.0` both cases named here as `502`, a partition without a leader and
+a cluster which forms its partitions, are answered with `503`. The adapter reads both statuses as
+unavailable, so nothing else of this entry changes.*
+
 ### 70. The start of a workflow is reported by an execution listener on its start event
 
 The engine runs an `end` execution listener on a start event directly under the process, in the
