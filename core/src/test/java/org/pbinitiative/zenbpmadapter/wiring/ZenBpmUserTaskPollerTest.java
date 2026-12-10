@@ -937,8 +937,27 @@ class ZenBpmUserTaskPollerTest {
     }
 
     @Test
-    @DisplayName("The last module stops while a look waits for a slot: the look ends, tells nothing and reads no instance any more")
+    @DisplayName("The last module stops while a look waits for a slot and every slot stays taken: the look ends and does not wait any longer")
     void aLookWhichWaitsForASlotEndsWithTheLastModule() throws InterruptedException {
+        jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
+        listsActive(userTask(51, ROOT), userTask(52, ROOT), userTask(53, ROOT));
+        final var release = new CountDownLatch(1);
+        notificationsWaitFor(release);
+        startsPolling(Duration.ofHours(1), Duration.ofMinutes(5));
+        final var look = aLookWhichWaitsForASlot();
+
+        poller.unregister("shop");
+        final var ended = look.join(Duration.ofSeconds(10));
+        release.countDown();
+        jobs.awaitFreeSlots();
+
+        assertTrue(ended);
+        assertEquals(List.of("active/1"), listings());
+    }
+
+    @Test
+    @DisplayName("The last module stops while a look waits for a slot, and one becomes free right then: nothing is told, and no instance is read any more")
+    void aSlotWhichBecomesFreeAfterTheStopTellsNothing() throws InterruptedException {
         jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
         listsActive(userTask(51, ROOT), userTask(52, ROOT), userTask(53, 300), userTask(54, 400));
         final var release = new CountDownLatch(1);

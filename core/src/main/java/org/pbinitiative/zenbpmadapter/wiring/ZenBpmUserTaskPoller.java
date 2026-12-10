@@ -101,6 +101,12 @@ public final class ZenBpmUserTaskPoller {
      */
     static final int LONGEST_WAIT_IN_LOOKS = 64;
 
+    /**
+     * How often a look, while it waits for a handler slot, checks whether the last module stopped. A
+     * slot which is given back ends the wait at once; only a stop is found this late.
+     */
+    private static final Duration LOOK_FOR_A_STOP_AGAIN = Duration.ofMillis(100);
+
     private final String adapterId;
 
     private final ZenBpmRestClient rest;
@@ -429,7 +435,8 @@ public final class ZenBpmUserTaskPoller {
         }
     }
 
-    // false where every slot stayed taken until the look had waited for as long as it may
+    // false where every slot stayed taken until the look had waited for as long as it may, or until
+    // the last module stopped
     private boolean handOverToASlot(
         final JobRef job,
         final Delivery delivery,
@@ -441,14 +448,21 @@ public final class ZenBpmUserTaskPoller {
             return true;
         }
         waitedSinceTheListing = true;
-        final var waitsSince = System.nanoTime();
-        final var handedOver = executor.tryExecute(() -> deliver(job, delivery, retry, look, true), waitLeft);
-        waitLeft = waitLeft.minusNanos(System.nanoTime() - waitsSince);
-        if (!handedOver) {
-            ranOutOfSlots = true;
-            sayThatTheSlotsAreTaken(job);
+        while (waitLeft.isPositive()) {
+            if (modules.isEmpty()) {
+                return false;
+            }
+            final var waitsSince = System.nanoTime();
+            final var handedOver = executor.tryExecute(() -> deliver(job, delivery, retry, look, true),
+                    waitLeft.compareTo(LOOK_FOR_A_STOP_AGAIN) < 0 ? waitLeft : LOOK_FOR_A_STOP_AGAIN);
+            waitLeft = waitLeft.minusNanos(System.nanoTime() - waitsSince);
+            if (handedOver) {
+                return true;
+            }
         }
-        return handedOver;
+        ranOutOfSlots = true;
+        sayThatTheSlotsAreTaken(job);
+        return false;
     }
 
     private void sayThatTheSlotsAreTaken(final JobRef job) {
