@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -616,6 +617,24 @@ class ZenBpmWorkflowLifecycleTest {
     }
 
     @Test
+    @DisplayName("A timer written as an expression waits until the moment the aggregate shares")
+    void aTimerReadsTheAggregate() {
+        final var id = uniqueAggregateId();
+        final var leavesAt = Instant
+                .now()
+                .truncatedTo(ChronoUnit.SECONDS)
+                .plus(Duration.ofHours(1));
+
+        post("introspect/messages/shipments/%s?scenario=departure&leavesAt=%s".formatted(id, leavesAt));
+        final var instanceKey = awaitTheRootOf(id);
+        final var dueDates = await(() -> Optional
+                .of(dueDatesOf(instanceKey))
+                .filter(found -> !found.isEmpty()), "the timer of shipment '%s' to be set".formatted(id));
+
+        assertEquals(List.of(leavesAt), dueDates);
+    }
+
+    @Test
     @DisplayName("A push into the scope of a task writes the instance of the sub-process the task waits in and leaves the root's values as they were; the completion then writes them everywhere")
     void aTaskScopedPushReachesTheChildScope() {
         final var id = uniqueAggregateId();
@@ -1004,6 +1023,17 @@ class ZenBpmWorkflowLifecycleTest {
     }
 
     // the elements an instance is in now
+    private static List<Instant> dueDatesOf(final String instanceKey) {
+        final var dueDates = new ArrayList<Instant>();
+        ENGINE
+                .json("/v1/process-instances/%s/event-subscriptions/timers".formatted(instanceKey))
+                .path("items")
+                .forEach(timer -> dueDates.add(Instant.parse(timer
+                        .path("dueDate")
+                        .asText())));
+        return dueDates;
+    }
+
     private static List<String> waitingElementsOf(final String instanceKey) {
         final var waiting = new ArrayList<String>();
         ENGINE

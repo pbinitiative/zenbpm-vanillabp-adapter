@@ -82,7 +82,7 @@ class ZenBpmUnsupportedConstructsTest {
     }
 
     @Test
-    @DisplayName("What ZenBPM runs as modelled passes: an expression at a gateway, a default flow without one, a literal timer, a message throw event, a receive task waiting for a message, flags spelt as Go reads them, a blank condition, an unknown element without flows, an event definition on a task, which the engine never reads, a decision named with the id of its DMN definitions, a decision id the engine does not split, a non-interrupting message start event of an event sub-process")
+    @DisplayName("What ZenBPM runs as modelled passes: an expression at a gateway, a default flow without one, a literal timer and one written as an expression, a message throw event, a receive task waiting for a message, flags spelt as Go reads them, a blank condition, an unknown element without flows, an event definition on a task, which the engine never reads, a decision named with the id of its DMN definitions, a decision id the engine does not split, a non-interrupting message start event of an event sub-process")
     void whatZenBpmRunsPasses() {
         assertDoesNotThrow(() -> ZenBpmUnsupportedConstructs.check("shop",
                 model("""
@@ -96,6 +96,17 @@ class ZenBpmUnsupportedConstructsTest {
                         </bpmn:sequenceFlow>
                         <bpmn:intermediateCatchEvent id="Wait">
                           <bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition>
+                        </bpmn:intermediateCatchEvent>
+                        <bpmn:startEvent id="Tonight">
+                          <bpmn:timerEventDefinition><bpmn:timeDate>=now()</bpmn:timeDate></bpmn:timerEventDefinition>
+                        </bpmn:startEvent>
+                        <bpmn:subProcess id="Late" triggeredByEvent="true">
+                          <bpmn:startEvent id="TooLate" isInterrupting="false">
+                            <bpmn:timerEventDefinition><bpmn:timeDuration>=patience</bpmn:timeDuration></bpmn:timerEventDefinition>
+                          </bpmn:startEvent>
+                        </bpmn:subProcess>
+                        <bpmn:intermediateCatchEvent id="WaitAsLongAsSaid">
+                          <bpmn:timerEventDefinition><bpmn:timeDuration>=delay</bpmn:timeDuration></bpmn:timerEventDefinition>
                         </bpmn:intermediateCatchEvent>
                         <bpmn:intermediateThrowEvent id="Announce"><bpmn:messageEventDefinition /></bpmn:intermediateThrowEvent>
                         <bpmn:intermediateThrowEvent id="Jump"><bpmn:linkEventDefinition name="there" /></bpmn:intermediateThrowEvent>
@@ -391,6 +402,36 @@ class ZenBpmUnsupportedConstructsTest {
                                 </bpmn:subProcess>
                                 """,
                         REFUSED, "Orders/E (non-interrupting error startEvent)"),
+                Arguments.of("timer written as an empty expression", """
+                        <bpmn:intermediateCatchEvent id="E">
+                          <bpmn:timerEventDefinition><bpmn:timeDate> = </bpmn:timeDate></bpmn:timerEventDefinition>
+                        </bpmn:intermediateCatchEvent>
+                        """, REFUSED, "Orders/E (timeDate with an empty expression)"),
+                Arguments.of("timer written with two equals signs",
+                        """
+                                <bpmn:boundaryEvent id="E" attachedToRef="Pay">
+                                  <bpmn:timerEventDefinition><bpmn:timeCycle>==cycle</bpmn:timeCycle></bpmn:timerEventDefinition>
+                                </bpmn:boundaryEvent>
+                                """,
+                        REFUSED, "Orders/E (timeCycle=\"==cycle\", where one '=' marks an expression)"),
+                Arguments.of("duration written as an expression on a start event of the process",
+                        """
+                                <bpmn:startEvent id="E">
+                                  <bpmn:timerEventDefinition><bpmn:timeDuration>=delay</bpmn:timeDuration></bpmn:timerEventDefinition>
+                                </bpmn:startEvent>
+                                """,
+                        REFUSED,
+                        "Orders/E (timeDuration written as an expression on startEvent of a process, which takes a timeDate or a timeCycle)"),
+                Arguments.of("timer on the start event of an embedded sub-process",
+                        """
+                                <bpmn:subProcess id="Waiting">
+                                  <bpmn:startEvent id="E">
+                                    <bpmn:timerEventDefinition><bpmn:timeDuration>PT1H</bpmn:timeDuration></bpmn:timerEventDefinition>
+                                  </bpmn:startEvent>
+                                </bpmn:subProcess>
+                                """,
+                        RUN_DIFFERENTLY,
+                        "Orders/E (timerEventDefinition on startEvent of an embedded sub-process, which the engine starts without waiting for it)"),
                 Arguments.of("event-based gateway leading to a task", """
                         <bpmn:eventBasedGateway id="E" />
                         <bpmn:sequenceFlow id="ToPay" sourceRef="E" targetRef="Pay" />
@@ -818,14 +859,6 @@ class ZenBpmUnsupportedConstructsTest {
                           </zenbpm:taskListeners>
                         </bpmn:extensionElements>
                         """, REFUSED, "Orders/Orders (task listener, which the engine refuses on every element)"),
-                Arguments.of("timer written as an expression",
-                        """
-                                <bpmn:intermediateCatchEvent id="E">
-                                  <bpmn:timerEventDefinition><bpmn:timeDuration>=delay</bpmn:timeDuration></bpmn:timerEventDefinition>
-                                </bpmn:intermediateCatchEvent>
-                                """,
-                        RUN_DIFFERENTLY,
-                        "Orders/E (timeDuration written as an expression, which the engine cannot read: it reads ISO 8601 only and fails on it)"),
                 Arguments.of("intermediate throw event without an event definition", """
                         <bpmn:intermediateThrowEvent id="E" />
                         """, RUN_DIFFERENTLY,

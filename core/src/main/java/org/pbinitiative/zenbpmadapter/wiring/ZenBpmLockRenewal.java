@@ -43,7 +43,7 @@ import lombok.extern.slf4j.Slf4j;
  * deadline is shorter by more than {@link #CLOCK_TOLERANCE}, a WARN says so once per adapter id: the
  * engine's clock runs behind, or the engine lowered the lock to its maximum.
  * <p>
- * An extension the engine could not be asked for (no answer, a broken connection, <code>502</code>)
+ * An extension the engine could not be asked for (no answer, a broken connection, <code>503</code>)
  * is sent again after a pause which starts at 50 ms and doubles up to an eighth of the job-timeout, as long as the
  * lock has not lapsed meanwhile. A lock the engine says is lost (<code>409</code>: it lapsed, or
  * another client holds the job) ends the renewal with a WARN, because a second delivery of the job

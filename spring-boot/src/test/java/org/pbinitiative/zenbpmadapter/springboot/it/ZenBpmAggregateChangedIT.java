@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -52,7 +53,8 @@ import io.vanillabp.spi.process.ProcessService;
  * value, in the root, inside an embedded sub-process and inside every iteration of a multi-instance
  * sub-process, each of which reads a copy of its own, but not inside a workflow the root called on
  * an aggregate of its own; a push into the scope of a task writes the instance the task waits in
- * and leaves the root as it was.
+ * and leaves the root as it was; and a timer written as an expression waits for the moment the
+ * aggregate shared when the workflow reached it, whatever a push writes afterwards.
  * <p>
  * The application {@link PushItApplication} runs with <code>push-it.yaml</code>. Its process
  * <code>Shipments</code> has a path per scenario of {@link Shipment}, each of which decides on
@@ -207,6 +209,31 @@ class ZenBpmAggregateChangedIT {
                 () -> assertEquals(Set.of("RatedAndHeld"), endsOf(rating)));
     }
 
+    @Test
+    @DisplayName("A timer written as an expression waits until the moment the aggregate shares, and a push of a later moment does not move it")
+    void aTimerReadsTheAggregateOnce() {
+        final var shipmentId = uniqueShipmentId();
+        final var leavesAt = Instant
+                .now()
+                .truncatedTo(ChronoUnit.SECONDS)
+                .plus(Duration.ofHours(1));
+        final var later = leavesAt.plus(Duration.ofDays(1));
+        final var instance = start(new Shipment(shipmentId, Shipment.DEPARTURE).leavingAt(leavesAt));
+        // the engine shows the workflow at the event before it set the timer
+        final var dueBeforeThePush = eventually(() -> Optional
+                .of(dueDatesOf(instance))
+                .filter(found -> !found.isEmpty()), "the timer to be set");
+
+        approveAnd(shipmentId, shipment -> processService.aggregateChanged(shipment.leavingAt(later)));
+        eventually(() -> later
+                .toString()
+                .equals(variableOf(instance, "leavesAt")), "the workflow to carry the later moment");
+
+        assertAll(
+                () -> assertEquals(List.of(leavesAt), dueBeforeThePush),
+                () -> assertEquals(List.of(leavesAt), dueDatesOf(instance)));
+    }
+
     @DynamicPropertySource
     static void theEngine(final DynamicPropertyRegistry registry) {
         registry.add("vanillabp.adapters.zenbpm.rest-address", PROXY::address);
@@ -221,8 +248,12 @@ class ZenBpmAggregateChangedIT {
         final String shipmentId,
         final String scenario
     ) {
-        transactionTemplate
-                .executeWithoutResult(status -> processService.startWorkflow(new Shipment(shipmentId, scenario)));
+        return start(new Shipment(shipmentId, scenario));
+    }
+
+    private long start(final Shipment shipment) {
+        final var shipmentId = shipment.getId();
+        transactionTemplate.executeWithoutResult(status -> processService.startWorkflow(shipment));
         return eventually(() -> rest()
                 .instances(InstanceFilter
                         .anyInstance()
@@ -314,6 +345,18 @@ class ZenBpmAggregateChangedIT {
                         .path("elementId")
                         .asText()));
         return waiting;
+    }
+
+    // when the timers an instance waits for are due, read past the adapter's client, which keeps none
+    private static List<Instant> dueDatesOf(final long instanceKey) {
+        final var dueDates = new ArrayList<Instant>();
+        ENGINE
+                .json("/v1/process-instances/%d/event-subscriptions/timers".formatted(instanceKey))
+                .path("items")
+                .forEach(timer -> dueDates.add(Instant.parse(timer
+                        .path("dueDate")
+                        .asText())));
+        return dueDates;
     }
 
     // the end events the instance passed, from its history

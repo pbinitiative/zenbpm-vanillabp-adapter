@@ -4,6 +4,8 @@
  */
 package org.pbinitiative.zenbpmadapter.springboot.it.push;
 
+import java.time.Instant;
+
 import io.vanillabp.spi.service.NoSyncWithBPMS;
 import io.vanillabp.spi.service.SyncWithBPMS;
 import jakarta.persistence.Entity;
@@ -48,6 +50,11 @@ public class Shipment {
      */
     public static final String CALLED = "called";
 
+    /**
+     * The path whose timer is written as an expression, which reads when the shipment leaves.
+     */
+    public static final String DEPARTURE = "departure";
+
     @Id
     private String id;
 
@@ -56,6 +63,10 @@ public class Shipment {
 
     @SyncWithBPMS
     private boolean approved;
+
+    // a text, because VanillaBP asks to declare a shared value of any other type but a boolean
+    @SyncWithBPMS
+    private String leavesAt;
 
     private String inspection;
 
@@ -104,6 +115,26 @@ public class Shipment {
      */
     public boolean isApproved() {
         return approved;
+    }
+
+    /**
+     * When the shipment leaves.
+     *
+     * @return The moment in ISO 8601, <code>null</code> on every path but {@link #DEPARTURE}
+     */
+    public String getLeavesAt() {
+        return leavesAt;
+    }
+
+    /**
+     * Sets when the shipment leaves.
+     *
+     * @param moment The moment
+     * @return This shipment
+     */
+    public Shipment leavingAt(final Instant moment) {
+        this.leavesAt = moment.toString();
+        return this;
     }
 
     /**

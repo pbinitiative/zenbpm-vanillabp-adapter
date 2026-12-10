@@ -524,15 +524,24 @@ final class ZenBpmWorkflowViewer {
                 .toList();
     }
 
-    // as the engine resolves a call activity: the latest version, the version of a number, or the
-    // one which carries a tag, and where none does, the version a tag 'v<number>' names
+    // as the engine resolves a call activity: the latest version which is not archived, the version of
+    // a number, or the one which carries a tag, and where none does, the version a tag 'v<number>'
+    // names. Where the version a call activity names is archived, the engine starts none instead of it
     private static Optional<ProcessDefinitionRef> startedBy(
+        final CalledVersion calledVersion,
+        final List<ProcessDefinitionRef> versions
+    ) {
+        return namedBy(calledVersion, versions).filter(definition -> !definition.archived());
+    }
+
+    private static Optional<ProcessDefinitionRef> namedBy(
         final CalledVersion calledVersion,
         final List<ProcessDefinitionRef> versions
     ) {
         if (calledVersion.isLatest()) {
             return versions
                     .stream()
+                    .filter(definition -> !definition.archived())
                     .max(Comparator.comparingInt(ProcessDefinitionRef::version));
         }
         if (calledVersion.version() != null) {

@@ -364,6 +364,27 @@ class ZenBpmModelReaderTest {
     }
 
     @Test
+    @DisplayName("The timers read at the start are the expressions on event sub-processes of the process itself: no literal, no start event of the process, and none inside an embedded sub-process")
+    void theTimersReadAtTheStart() {
+        final var timer = "<bpmn:timerEventDefinition><bpmn:timeDate>%s</bpmn:timeDate></bpmn:timerEventDefinition>";
+        final var model = readInline(
+                """
+                        <bpmn:process id="Orders" isExecutable="true">
+                          <bpmn:startEvent id="Nightly">%1$s</bpmn:startEvent>
+                          <bpmn:subProcess id="A" triggeredByEvent="true"><bpmn:startEvent id="Deadline">%1$s</bpmn:startEvent></bpmn:subProcess>
+                          <bpmn:subProcess id="B" triggeredByEvent="1"><bpmn:startEvent id="Reminder">%1$s</bpmn:startEvent></bpmn:subProcess>
+                          <bpmn:subProcess id="C" triggeredByEvent="true"><bpmn:startEvent id="Fixed">%2$s</bpmn:startEvent></bpmn:subProcess>
+                          <bpmn:subProcess id="D">
+                            <bpmn:subProcess id="E" triggeredByEvent="true"><bpmn:startEvent id="Later">%1$s</bpmn:startEvent></bpmn:subProcess>
+                          </bpmn:subProcess>
+                        </bpmn:process>
+                        """
+                        .formatted(timer.formatted(" =deadline "), timer.formatted("2030-01-01T00:00:00Z")));
+
+        assertEquals(List.of("Deadline", "Reminder"), List.copyOf(model.timersReadAtTheStart()));
+    }
+
+    @Test
     @DisplayName("The elements which give a workflow a second token are collected, an activity leaving on two flows and flags spelt as Go reads them included (an empty one is false); their sequential or interrupting siblings are not")
     void theElementsWhichGiveASecondToken() {
         final var model = readOne("concurrent-tokens.bpmn");
@@ -373,19 +394,22 @@ class ZenBpmModelReaderTest {
     }
 
     @Test
-    @DisplayName("Expressions are the values the engine evaluates as FEEL, one per place; literals, timers, completion conditions and names are not")
+    @DisplayName("Expressions are the values the engine evaluates as FEEL, one per place, the timers of a start, catch and boundary event among them; literals, completion conditions and names are not")
     void expressionsAreWhatTheEngineEvaluates() {
         final var model = readOne("expressions.bpmn");
 
         assertEquals(List.of(
+                new ModelExpression("NextHour", ExpressionPlace.TIMER, "=now() + duration(\"PT1H\")", "now() + duration(\"PT1H\")"),
                 new ModelExpression("Flow_Big", ExpressionPlace.SEQUENCE_FLOW_CONDITION, "= amount > 100", "amount > 100"),
                 new ModelExpression("Paid", ExpressionPlace.MESSAGE_CORRELATION_KEY, "=orderId", "orderId"),
+                new ModelExpression("Wait", ExpressionPlace.TIMER, "=delay", "delay"),
                 new ModelExpression("EveryParcel", ExpressionPlace.MULTI_INSTANCE_COLLECTION, "=parcels", "parcels"),
                 new ModelExpression("EveryParcel", ExpressionPlace.SOMEWHERE_ELSE, "=parcel.weight", "parcel.weight"),
                 new ModelExpression("Charge", ExpressionPlace.SOMEWHERE_ELSE, "=maxAttempts", "maxAttempts"),
                 new ModelExpression("Charge", ExpressionPlace.SOMEWHERE_ELSE, "=backoff", "backoff"),
                 new ModelExpression("Charge", ExpressionPlace.INPUT_OR_OUTPUT_MAPPING, "=customer.name", "customer.name"),
                 new ModelExpression("Charge", ExpressionPlace.INPUT_OR_OUTPUT_MAPPING, "=receipt", "receipt"),
+                new ModelExpression("Remind", ExpressionPlace.TIMER, "=if tries < 3 then \"R3/PT1H\" else \"R1/PT1H\"", "if tries < 3 then \"R3/PT1H\" else \"R1/PT1H\""),
                 new ModelExpression("Review", ExpressionPlace.SOMEWHERE_ELSE, "=reviewer", "reviewer"),
                 new ModelExpression("Invoice", ExpressionPlace.SOMEWHERE_ELSE, "=orderId", "orderId")),
                 model.expressions());

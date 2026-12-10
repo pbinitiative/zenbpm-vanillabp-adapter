@@ -338,16 +338,15 @@ class ZenBpmTaskProbesTest {
         final var unavailable = answer(503, null);
         final var locked = answer(500, """
                 {"code":"TECHNICAL_ERROR","message":"database is locked"}""");
-        final var noLeader = answer(502, """
-                {"code":"CLUSTER_ERROR","message":"no leader"}""");
-        final var partitionNotFound = answer(502, """
-                {"code":"CLUSTER_ERROR","message":"partition not found"}""");
+        final var noLeader = answer(503, """
+                {"code":"UNAVAILABLE","message":"no partition leader available"}""");
+        final var notRouted = answer(502, """
+                {"code":"CLUSTER_ERROR","message":"failed to redirect request"}""");
         return Stream.of(
                 Arguments.of("a 503 for the job", unavailable, unavailable, found),
                 Arguments.of("a 500 for the job", locked, locked, found),
-                Arguments.of("a 502 for a partition without a leader", noLeader, noLeader, found),
-                Arguments.of("a 502 whose message says the partition is not found", partitionNotFound,
-                        partitionNotFound, found),
+                Arguments.of("a 503 for a partition without a leader", noLeader, noLeader, found),
+                Arguments.of("a 502 for a request the cluster could not route", notRouted, notRouted, found),
                 Arguments.of("a job whose instance the engine does not know", waiting, waitingUserTask, answer(404, """
                         {"code":"NOT_FOUND","message":"process instance not found"}""")),
                 Arguments.of("a job whose instance cannot be read", waiting, waitingUserTask, unavailable));

@@ -34,8 +34,11 @@ import org.w3c.dom.Node;
  * <code>executionListeners</code> of its element's own <code>extensionElements</code>, one on an
  * element outside the flow of the process, without an id, with an id another flow node has too
  * or without an <code>outgoing</code> reference, one without a literal type, and one whose retries
- * or backoff is an expression or a literal the engine cannot read; a boolean attribute it cannot
- * read. The engine runs listeners of the event
+ * or backoff is an expression or a literal the engine cannot read; a timer written as an empty
+ * expression or with more than one <code>=</code>, and on a start event of the process one whose
+ * duration is an expression; a boolean attribute it cannot
+ * read. What else the engine refuses in an expression of a timer takes a FEEL parser, so it is left
+ * to the engine, which names one element. The engine runs listeners of the event
  * types <code>start</code> and <code>end</code> on a service, send or user task, on a business
  * rule task with a task definition and on an intermediate event which throws a message, none of
  * them multi-instance. It runs listeners of the event type <code>end</code> on a start event
@@ -49,9 +52,9 @@ import org.w3c.dom.Node;
  * the default. It runs an element with a standard loop once, and never reads a loop cardinality. It takes literally what Camunda 8 evaluates when it starts with
  * <code>=</code>: message names, called processes, job types, decision ids and candidate groups. It
  * never starts a workflow from an event-based gateway, nor from a receive task inside a
- * sub-process. And it fails on a timer written as an expression (it reads ISO 8601 only), on a
- * multi-instance element whose collection is not an expression, on a business key not written as
- * one, on an intermediate throw event without a definition or with a timer, on a called decision
+ * sub-process. It never waits for a timer on the start event of an embedded sub-process. And it
+ * fails on a multi-instance element whose collection is not an expression, on a business key not
+ * written as one, on an intermediate throw event without a definition or with a timer, on a called decision
  * bound otherwise than by <code>latest</code> or <code>versionTag</code>, and on a decision id with
  * more than one <code>.</code> where it reads one as <code>&lt;DMN definitions id&gt;.&lt;decision
  * id&gt;</code>.</li>
@@ -402,7 +405,7 @@ public final class ZenBpmUnsupportedConstructs {
                 case "standardLoopCharacteristics" -> runDifferently.add(line(element,
                         "standardLoopCharacteristics, which the engine ignores and runs the element once"));
                 case "multiInstanceLoopCharacteristics" -> checkMultiInstance(element, child);
-                case "timerEventDefinition" -> checkTimer(element, child);
+                case "timerEventDefinition" -> checkTimer(element, kind, child, container);
                 default -> {
                     // no other child changes how the engine runs the element
                 }
@@ -411,14 +414,37 @@ public final class ZenBpmUnsupportedConstructs {
 
         private void checkTimer(
             final Element element,
-            final Element timer
+            final String kind,
+            final Element timer,
+            final Element container
         ) {
+            final var startOfASubProcess = "startEvent".equals(kind) && "subProcess".equals(container.getLocalName());
+            if (startOfASubProcess && !ZenBpmBooleans.valueOf(container, "triggeredByEvent", false)) {
+                runDifferently.add(line(element,
+                        "timerEventDefinition on startEvent of an embedded sub-process, which the engine starts without waiting for it"));
+                return;
+            }
             for (final var time : bpmnChildren(timer)) {
-                if (writtenAsAnExpression(time.getTextContent())) {
-                    runDifferently.add(line(element,
-                            "%s written as an expression, which the engine cannot read: it reads ISO 8601 only and fails on it"
-                                    .formatted(time.getLocalName())));
+                final var value = time
+                        .getTextContent()
+                        .trim();
+                if (!writtenAsAnExpression(value)) {
+                    continue;
                 }
+                final var expression = value
+                        .substring(1)
+                        .trim();
+                if (expression.isEmpty()) {
+                    refusedByTheEngine.add(line(element, "%s with an empty expression".formatted(time
+                            .getLocalName())));
+                } else if (writtenAsAnExpression(expression)) {
+                    refusedByTheEngine.add(line(element, "%s=\"%s\", where one '=' marks an expression".formatted(time
+                            .getLocalName(), value)));
+                } else if ("startEvent".equals(kind) && !startOfASubProcess && "timeDuration".equals(time
+                        .getLocalName())) {
+                            refusedByTheEngine.add(line(element,
+                                    "timeDuration written as an expression on startEvent of a process, which takes a timeDate or a timeCycle"));
+                        }
             }
         }
 

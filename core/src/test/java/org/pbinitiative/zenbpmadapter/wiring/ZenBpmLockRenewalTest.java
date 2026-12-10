@@ -249,7 +249,7 @@ class ZenBpmLockRenewalTest {
         final var calls = new AtomicInteger();
         engine.answers("POST", EXTEND, exchange -> {
             if (calls.incrementAndGet() == 1) {
-                FakeEngine.respond(exchange, 502, "{\"code\":\"CLUSTER_ERROR\",\"message\":\"no leader\"}");
+                FakeEngine.respond(exchange, 503, "{\"code\":\"UNAVAILABLE\",\"message\":\"no leader\"}");
                 return;
             }
             granting(JOB_TIMEOUT).handle(exchange);
@@ -269,7 +269,7 @@ class ZenBpmLockRenewalTest {
     @Test
     @DisplayName("A lock the engine could not be asked to extend before it lapses ends the renewal with a WARN naming when it lapses")
     void aLockWhichCannotBeExtendedInTimeIsReported(final CapturedOutput output) {
-        engine.answers("POST", EXTEND, 502, "{\"code\":\"CLUSTER_ERROR\",\"message\":\"no leader\"}");
+        engine.answers("POST", EXTEND, 503, "{\"code\":\"UNAVAILABLE\",\"message\":\"no leader\"}");
 
         try (var renewal = lockRenewal.start(job(Duration.ofMillis(500)), JOB_TIMEOUT, "ship")) {
             awaitLog(output, "could not be renewed while its handler runs");

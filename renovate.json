@@ -19,6 +19,14 @@
       "matchStrings": ["\\n\\s+java: (?<currentValue>\\d+\\.\\d+\\.\\d+\\+[0-9.]+\\.LTS)\\n"],
       "depNameTemplate": "java-jdk",
       "datasourceTemplate": "java-version"
+    },
+    {
+      "description": "The engine's releases: the pin follows the GitHub releases of pbinitiative/zenbpm. The pull request moves zenbpm.version only and is completed by hand with zenbpm.commit, zenbpm.image and the two copies of the engine's contract, by the steps of the README's section 'Supported engine version'.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^pom\\.xml$/"],
+      "matchStrings": ["<zenbpm\\.version>(?<currentValue>v[^<]+)</zenbpm\\.version>"],
+      "depNameTemplate": "pbinitiative/zenbpm",
+      "datasourceTemplate": "github-releases"
     }
   ],
   "packageRules": [

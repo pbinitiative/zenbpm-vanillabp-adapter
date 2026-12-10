@@ -4,6 +4,7 @@
  */
 package org.pbinitiative.zenbpmadapter.coverage;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -19,6 +20,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -70,9 +72,8 @@ class RenovateConfigurationTest {
     /** An image a workflow names by a version, as a 'run:' line names actionlint. */
     private static final Pattern IMAGE_BY_VERSION = Pattern.compile("\\b[a-z0-9.-]+(?:/[a-z0-9._-]+)+:[0-9][^\\s\"']*");
 
-    /** The custom manager for the engine's releases, which the plan holds ready in a 'json' block. */
-    private static final Pattern ENGINE_ENTRY = Pattern.compile(
-            "```json\\s*(\\{[^`]*?\"depNameTemplate\": \"pbinitiative/zenbpm\"[^`]*?})\\s*```");
+    /** The engine's release the root POM pins. */
+    private static final Pattern ENGINE_RELEASE = Pattern.compile("<zenbpm\\.version>([^<]+)</zenbpm\\.version>");
 
     /** A full version of the JDK, as the workflows name the one they build on. */
     private static final Pattern FULL_JDK = Pattern.compile("\\b\\d+\\.\\d+\\.\\d+\\+[0-9.]+\\.LTS\\b");
@@ -193,25 +194,26 @@ class RenovateConfigurationTest {
     }
 
     @Test
-    @DisplayName("The entry the plan holds ready for the engine's releases finds the release a re-pinned root POM names")
+    @DisplayName("The entry for the engine's releases is there while the root POM names one, and finds it")
     void theEntryForTheEnginesReleasesFindsTheRelease() {
-        final var plan = read(ROOT.resolve("docs/plan/epic-12-documentation-and-release.md"));
-        final var entry = ENGINE_ENTRY.matcher(plan);
-        assertTrue(entry.find(), """
-                The plan's story S12.3.1 holds, in a 'json' block of its own, the custom manager which \
-                follows the engine's releases once the pin is one; the README's section 'Dependency \
-                updates' points to it.""");
-        @SuppressWarnings("unchecked")
-        final var manager = (Map<String, Object>) new Yaml(new SafeConstructor(new LoaderOptions())).load(entry
-                .group(1));
-        assertEquals("github-releases", manager.get("datasourceTemplate"));
-        assertEquals("pbinitiative/zenbpm", manager.get("depNameTemplate"));
-
-        final var pom = read(ROOT.resolve("pom.xml"))
-                .replaceAll("\\s*<zenbpm\\.version>[^<]*</zenbpm\\.version>", "")
-                .replace("<zenbpm.commit>", "<zenbpm.version>v1.9.0</zenbpm.version>\n    <zenbpm.commit>");
-        assertEquals(Set.of("pom.xml v1.9.0"), whatTheManagerFinds(manager, "pom.xml", pom), """
-                The entry finds the engine's release in 'zenbpm.version' of the root POM, and nothing else.""");
+        final var pom = read(ROOT.resolve("pom.xml"));
+        final var releases = ENGINE_RELEASE
+                .matcher(pom)
+                .results()
+                .map(release -> "pom.xml %s".formatted(release.group(1)))
+                .collect(Collectors.toSet());
+        final var managers = list(configuration().get("customManagers"), "customManagers")
+                .stream()
+                .filter(manager -> "pbinitiative/zenbpm".equals(manager.get("depNameTemplate")))
+                .toList();
+        assertEquals(releases.size(), managers.size(), """
+                renovate.json holds one custom manager which follows the engine's releases exactly while the \
+                root POM names one in 'zenbpm.version', see the README's section 'Dependency updates'.""");
+        managers.forEach(manager -> assertAll(
+                () -> assertEquals("github-releases", manager.get("datasourceTemplate")),
+                () -> assertEquals(releases, Set.copyOf(whatTheManagerFinds(manager, "pom.xml", pom)), """
+                        The entry finds the engine's release in 'zenbpm.version' of the root POM, and nothing \
+                        else.""")));
     }
 
     @Test

@@ -175,7 +175,8 @@ after the first survey because the design depends on them; everything else was r
   failures. Per instance `GET .../incidents`, `POST /v1/incidents/{key}/resolve`. No global list; use
   `GET /v1/process-definitions/statistics` with `withIncident`.
 - Timers: `timer` table polled by the partition leader every `POLL_TIMER_DELAY_SECONDS` (default 10,
-  env only); a new leader re-polls after failover.
+  env only); a new leader re-polls after failover. Since `v1.11.0` a date, duration or cycle may be a
+  FEEL expression, evaluated when the timer is created.
 
 ## 7. Operations
 

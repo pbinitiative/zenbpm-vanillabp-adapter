@@ -92,7 +92,7 @@ default. The image is the one this adapter is tested against, see
 [below](#the-engine-this-adapter-is-tested-against):
 
 ```bash
-docker run --rm -p 18080:8080 -p 9090:9090 ghcr.io/pbinitiative/zenbpm@sha256:ac0796152a4ac803b74768084e20f0b93391ec8d3f1361726dad2fe2f354c0bb
+docker run --rm -p 18080:8080 -p 9090:9090 ghcr.io/pbinitiative/zenbpm@sha256:3a24330e5c842d16f5b5893179d94320c0d3a9f6b52335a06053106197203d0d
 ```
 
 The engine keeps its data inside the container, so `--rm` gives you a fresh engine on every run.
@@ -215,16 +215,14 @@ cannot be reproduced by the adapter's tests, which run one node.
 
 ## The engine this adapter is tested against
 
-The adapter is tested against exactly one build of the engine, and supports that one: tested, not
-newer. No released engine version is supported yet: the adapter was pinned while no engine release
-carried the job lock the task delivery is built on, and the pin moves to an engine release before
-the adapter's first release, which refuses a pin on the engine's `main`
-(`ReleaseScriptTest#aPinOnTheEnginesMainIsRefused`). The build is one of the engine's `main`:
+The adapter is tested against exactly one release of the engine, and supports that one: tested, not
+newer. It is ZenBPM `v1.11.0`:
 
-- commit `fe0858f7298b75854655577b0061e2ac4d06188b`,
-- image `ghcr.io/pbinitiative/zenbpm@sha256:ac0796152a4ac803b74768084e20f0b93391ec8d3f1361726dad2fe2f354c0bb`.
+- commit `b04e7d0fa7f152325dfa26d0525547333e529540`,
+- image `ghcr.io/pbinitiative/zenbpm@sha256:3a24330e5c842d16f5b5893179d94320c0d3a9f6b52335a06053106197203d0d`.
 
 At startup the adapter asks the engine which commit it runs, and warns where it is another one
-(`ZenBpmEnvironmentInfoTest#anotherCommitIsOneWarning`). A newer engine may work; nobody tested
-it. The adapter's nightly build runs its tests against the engine's newest build as well, as an
+(`ZenBpmEnvironmentInfoTest#anotherCommitIsOneWarning`) or the engine does not say it
+(`ZenBpmEnvironmentInfoTest#anUnknownCommitIsNotCalledAnotherEngine`). A newer engine may work; nobody
+tested it. The adapter's nightly build runs its tests against the engine's newest build as well, as an
 early warning (`NightlyWorkflowTest`), and that is no promise either.

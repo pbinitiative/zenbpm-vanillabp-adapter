@@ -294,6 +294,32 @@ class ZenBpmDeployingTest {
     }
 
     @Test
+    @DisplayName("A BPMN file whose process an operator archived ends the deployment, saying that only a changed model is deployed")
+    void anArchivedProcessNamesTheWayOut() {
+        engine.answers("POST", "/v1/process-definitions", 409,
+                "{\"code\":\"CONFLICT\",\"message\":\"process definition 11 of this content is archived\"}");
+
+        try (var registry = registry()) {
+            final var deploymentService = deploymentService(registry, TestScoping.of(NameClashAvoidance.NONE),
+                    TestWiring
+                            .claiming("Order"));
+            final var context = prepared(deploymentService, ORDER);
+
+            final var failure = assertThrows(IllegalStateException.class, () -> deploymentService.deployResources(
+                    "shop", context));
+
+            assertEquals(
+                    """
+                            ZenBPM refuses BPMN file 'order.bpmn' of workflow module 'shop' (process 'Order'): POST \
+                            /v1/process-definitions was answered with status 409, CONFLICT: process definition 11 of this \
+                            content is archived. An operator archived this process at the engine, which cannot be undone, and \
+                            the engine takes no archived version again. Change the model, and its version tag where it has \
+                            one, to deploy it as a new version, or take the file out of the workflow module.""",
+                    failure.getMessage());
+        }
+    }
+
+    @Test
     @DisplayName("A DMN file the engine refuses ends the deployment naming file and workflow module, before any process calling its decisions is sent")
     void aRejectedDecisionNamesTheFile() {
         engine.answers("POST", "/v1/process-definitions", 201, "{\"processDefinitionKey\":11}");

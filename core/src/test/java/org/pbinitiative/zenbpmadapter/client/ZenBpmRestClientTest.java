@@ -236,7 +236,7 @@ class ZenBpmRestClientTest {
                 {"key": 4503599627370498, "version": 1, "bpmnProcessId": "orders_order",
                  "bpmnProcessName": "Order", "bpmnData": "<definitions/>"}""");
 
-        assertEquals(new ProcessDefinitionRef(4503599627370498L, "orders_order", 1, null, "<definitions/>"),
+        assertEquals(new ProcessDefinitionRef(4503599627370498L, "orders_order", 1, null, false, "<definitions/>"),
                 client.processDefinition(4503599627370498L));
     }
 
@@ -262,7 +262,7 @@ class ZenBpmRestClientTest {
         final var versions = client.processDefinitions("orders_order", false);
 
         assertEquals(101, versions.size());
-        assertEquals(new ProcessDefinitionRef(1101L, "orders_order", 101, "v101", null), versions.getLast());
+        assertEquals(new ProcessDefinitionRef(1101L, "orders_order", 101, "v101", false, null), versions.getLast());
         assertEquals(List.of(
                 "bpmnProcessId=orders_order&onlyLatest=false&page=1&size=100&sortBy=key&sortOrder=asc",
                 "bpmnProcessId=orders_order&onlyLatest=false&page=2&size=100&sortBy=key&sortOrder=asc"), queries());

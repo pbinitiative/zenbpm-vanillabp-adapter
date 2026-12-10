@@ -22,7 +22,7 @@ blueprints-bpmn/bpmn-multi-instance-task                runs
 blueprints-bpmn/bpmn-process-sections                   runs
 blueprints-bpmn/bpmn-service-task                       runs
 blueprints-bpmn/bpmn-signals                            not-runnable
-blueprints-bpmn/bpmn-timer                              not-runnable
+blueprints-bpmn/bpmn-timer                              runs
 blueprints-bpmn/bpmn-timer-start-event                  not-runnable
 blueprints-bpmn/bpmn-user-task                          runs
 blueprints-bpmn/bpmn-versioning                         runs
