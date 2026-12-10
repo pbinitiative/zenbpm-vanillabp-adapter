@@ -19,7 +19,8 @@ The model is
 the same file in both twins. A real shop waits days: it would remind after seven days (`P7D`) and
 cancel after fourteen (`P14D`). The example waits ten and twenty-five seconds, so you can watch both
 timers fire. Both numbers are literals in the model, because they are the same for every order. A
-timer can also read a value of the order, written as an expression such as `=paymentDeadline`.
+timer can also read a value of the order, written as an expression such as `=paymentDeadline`, see
+[the BPMN model for ZenBPM](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/wiki/Configuration#the-bpmn-model-for-zenbpm).
 
 ## What it shows
 

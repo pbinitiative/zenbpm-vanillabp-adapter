@@ -314,7 +314,10 @@ value or the list of values
 
 **A timer** takes a literal, or a FEEL expression which starts with `=` and reads the values the
 aggregate shares, for example `=partnerDeadline` in a `timeDate`
-(`ZenBpmAggregateChangedIT#aTimerReadsTheAggregateOnce`).
+(`ZenBpmAggregateChangedIT#aTimerReadsTheAggregateOnce`). A timer on the start event of an embedded
+sub-process is refused, also one written as a literal, because the engine starts the sub-process
+without waiting for it (`ZenBpmTimerExpressionsIT#anEmbeddedSubProcessDoesNotWait`). Put an
+intermediate catch event behind that start event instead.
 
 Share a moment as a text, such as what `Instant.toString()` returns. VanillaBP asks you to declare a
 shared value of most other types, see
@@ -565,7 +568,8 @@ An operator can archive a process at the engine (`POST /v1/process-definitions/{
 stops the process for good: the engine cancels its workflows, which tells the application nothing
 ([GAPS 9](Deviations#gaps-9-a-cancelled-workflow-tells-nobody)), and it starts no new ones. A
 workflow of the process which a call activity of another process started is not cancelled: it is part
-of the calling workflow and runs on. For an application which still brings the process along this means:
+of the calling workflow and runs on (`ZenBpmErrorsIT#theArchivalLeavesAWorkflowAnotherProcessCalled`).
+For an application which still brings the process along this means:
 
 - `startWorkflow` is refused, its outbox entry is blocked after the first attempt, and the message
   says why (`ZenBpmErrorsIT#aStartOfAnArchivedProcessIsPermanent`).
@@ -573,8 +577,10 @@ of the calling workflow and runs on. For an application which still brings the p
   start ends like one with any other refused file
   (`ZenBpmDeployingTest#anArchivedProcessNamesTheWayOut`).
 
-So archive a process together with a release of the application which leaves its file out, or which
-brings a changed model with another version tag.
+So to retire a process, archive it together with a release of the application which leaves its file
+out. A release which brings a changed model instead, with another version tag where it has one, deploys
+a new version which is not archived, and workflows of the process start again. To stop that version
+as well, archive the process again.
 
 ## What an operator gets to see
 

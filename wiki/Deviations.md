@@ -172,26 +172,28 @@ the engine.
 
 A model which uses what the engine refuses or would run differently from the model is refused before
 anything is deployed, naming every element: conditional, escalation, compensation and cancel events;
-script and plain tasks, complex gateways, ad-hoc sub-processes and transactions; standard
-loops, completion conditions and loop cardinalities; conditions outside exclusive and inclusive
-gateways or without `=`; values Camunda 8 evaluates as FEEL where the engine takes them as they are
-written (message names, called processes, job types, decision ids, candidate groups); a
-called decision bound by `deployment` or named with more than one `.`; task listeners, and execution
-listeners the engine refuses, wherever in the file they sit
-(`ZenBpmUnsupportedConstructsTest#everyConstructIsRefused`). A manual task passes: the engine runs it
-as a task which completes at once
-(`ZenBpmUnsupportedConstructsTest#aManualTaskAndAnEmptyTaskListenersElementPass`). The engine
-runs `start` and `end` listeners with a literal type on a service, send or user task, on a business
-rule task with a task definition and on an intermediate event which throws a message, none of them
+script and plain tasks, complex gateways, ad-hoc sub-processes and transactions; standard loops,
+completion conditions and loop cardinalities; conditions outside exclusive and inclusive gateways or
+without `=`; values Camunda 8 evaluates as FEEL where the engine takes them as they are written
+(message names, called processes, job types, decision ids, candidate groups); a called decision
+bound by `deployment` or named with more than one `.`; a timer on the start event of an embedded
+sub-process, and a timer duration written as an expression on a start event of the process; task
+listeners, and execution listeners the engine refuses, wherever in the file they sit
+(`ZenBpmUnsupportedConstructsTest#everyConstructIsRefused`). A manual task passes: the engine runs
+it as a task which completes at once
+(`ZenBpmUnsupportedConstructsTest#aManualTaskAndAnEmptyTaskListenersElementPass`). The engine runs
+`start` and `end` listeners with a literal type on a service, send or user task, on a business rule
+task with a task definition and on an intermediate event which throws a message, none of them
 multi-instance. It runs `end` listeners on a start event of the process itself. Each listener needs
 a literal type, retries and backoff the engine can read, and an element with an id of its own and an
 `outgoing` reference. An execution listener on the process element itself is left to the engine,
 which deploys it and never runs it (`ZenBpmUnsupportedConstructsTest#listenersTheEngineRunsPass`). A
 process nobody claims keeps every listener the engine runs. In a process a workflow service claims,
 every listener of the model the engine runs is refused too, because serving a listener of the model
-is not supported, unlike `allow-listeners` of the Camunda 8 adapter (`ZenBpmModelledListenerBootTest`,
-`ZenBpmModelledListenerTest`). Marking it `implemented-externally` does not let it pass. Only the
-listener through which VanillaBP hears that the workflow started passes there.
+is not supported, unlike `allow-listeners` of the Camunda 8 adapter
+(`ZenBpmModelledListenerBootTest`, `ZenBpmModelledListenerTest`). Marking it
+`implemented-externally` does not let it pass. Only the listener through which VanillaBP hears that
+the workflow started passes there.
 [README: Deployment](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#deployment)
 
 ### GAPS 15: A job names neither its process nor its business key
@@ -344,7 +346,8 @@ value of the workflow only where the multi-instance element maps it in (`zenbpm:
 `ZenBpmTimerExpressionsIT#aTimerInAnIterationReadsWhatIsMappedIn`). A push of the workflow writes
 every iteration which runs
 (`ZenBpmAggregateChangedIT#aGlobalPushReachesTheGatewayOfEveryIteration`); an iteration which starts
-later reads the pushed value only through such a mapping.
+later reads the pushed value only through such a mapping
+(`ZenBpmRestClientContractIT#anIterationWhichStartsLaterReadsAWrittenValueThroughItsMapping`).
 [README: Pushing a changed aggregate](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#pushing-a-changed-aggregate)
 
 ### GAPS 32: A version tag names one version

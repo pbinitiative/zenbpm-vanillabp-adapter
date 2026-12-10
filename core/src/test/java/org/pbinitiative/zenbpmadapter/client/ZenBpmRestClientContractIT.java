@@ -50,6 +50,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.pbinitiative.zenbpmadapter.client.api.CreateInstanceRequest;
 import org.pbinitiative.zenbpmadapter.client.api.DeployedResource;
@@ -569,6 +570,81 @@ class ZenBpmRestClientContractIT {
                         iterations::toString),
                 () -> assertEquals(409, write.getStatus()),
                 () -> assertTrue(ZenBpmErrors.variablesFoundTheInstanceEnded(write)));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            textBlock = """
+                    '', contract-later-unmapped, false
+                    <bpmn:extensionElements><zenbpm:ioMapping><zenbpm:input source="=approved" target="approved" /></zenbpm:ioMapping></bpmn:extensionElements>, contract-later-mapped, true
+                    """)
+    @DisplayName("An iteration which starts after a value was written into its workflow and the body reads that value only where the multi-instance element maps it in")
+    void anIterationWhichStartsLaterReadsAWrittenValueThroughItsMapping(
+        final String mapping,
+        final String processId,
+        final boolean read
+    ) {
+        client.deployBpmn(
+                """
+                        <?xml version="1.0" encoding="UTF-8"?>
+                        <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                            xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="Definitions_%1$s">
+                          <bpmn:process id="%1$s" isExecutable="true">
+                            <bpmn:startEvent id="Start"><bpmn:outgoing>ToEach</bpmn:outgoing></bpmn:startEvent>
+                            <bpmn:subProcess id="Each">
+                              %2$s
+                              <bpmn:incoming>ToEach</bpmn:incoming>
+                              <bpmn:outgoing>ToEnd</bpmn:outgoing>
+                              <bpmn:multiInstanceLoopCharacteristics isSequential="true">
+                                <bpmn:extensionElements>
+                                  <zenbpm:loopCharacteristics inputCollection="=[1, 2]" inputElement="item" />
+                                </bpmn:extensionElements>
+                              </bpmn:multiInstanceLoopCharacteristics>
+                              <bpmn:startEvent id="EachStart"><bpmn:outgoing>ToCheck</bpmn:outgoing></bpmn:startEvent>
+                              <bpmn:userTask id="Check"><bpmn:incoming>ToCheck</bpmn:incoming><bpmn:outgoing>ToEachEnd</bpmn:outgoing></bpmn:userTask>
+                              <bpmn:endEvent id="EachEnd"><bpmn:incoming>ToEachEnd</bpmn:incoming></bpmn:endEvent>
+                              <bpmn:sequenceFlow id="ToCheck" sourceRef="EachStart" targetRef="Check" />
+                              <bpmn:sequenceFlow id="ToEachEnd" sourceRef="Check" targetRef="EachEnd" />
+                            </bpmn:subProcess>
+                            <bpmn:endEvent id="End"><bpmn:incoming>ToEnd</bpmn:incoming></bpmn:endEvent>
+                            <bpmn:sequenceFlow id="ToEach" sourceRef="Start" targetRef="Each" />
+                            <bpmn:sequenceFlow id="ToEnd" sourceRef="Each" targetRef="End" />
+                          </bpmn:process>
+                        </bpmn:definitions>
+                        """
+                        .formatted(processId, mapping)
+                        .getBytes(StandardCharsets.UTF_8));
+        final var root = client
+                .createInstance(CreateInstanceRequest
+                        .latestVersionOf(processId)
+                        .withVariables(Map.of("approved", false)))
+                .key();
+        final var body = eventually(() -> client
+                .children(root)
+                .stream()
+                .findFirst()).key();
+        final var first = eventually(() -> client
+                .children(body)
+                .stream()
+                .findFirst()).key();
+        final var task = eventually(() -> client
+                .jobsOf(first)
+                .stream()
+                .findFirst()).key();
+
+        // what a push of the workflow writes besides the iteration which runs
+        client.patchVariables(root, Map.of("approved", true));
+        client.patchVariables(body, Map.of("approved", true));
+        client.completeJob(task, null);
+        final var later = eventually(() -> client
+                .children(body)
+                .stream()
+                .filter(iteration -> iteration.key() != first)
+                .findFirst());
+
+        assertEquals(read ? Boolean.TRUE : null, later
+                .variables()
+                .get("approved"));
     }
 
     @Test

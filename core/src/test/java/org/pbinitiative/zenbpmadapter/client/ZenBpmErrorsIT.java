@@ -36,6 +36,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.pbinitiative.zenbpmadapter.client.api.CreateInstanceRequest;
 import org.pbinitiative.zenbpmadapter.client.api.JobRef;
+import org.pbinitiative.zenbpmadapter.client.api.ProcessInstanceRef;
 import org.pbinitiative.zenbpmadapter.test.EngineUnderTest;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -187,13 +188,7 @@ class ZenBpmErrorsIT {
         final var process = client
                 .processDefinition(key)
                 .bpmnProcessId();
-        try (var operator = HttpClient.newHttpClient()) {
-            operator.send(HttpRequest
-                    .newBuilder(URI.create("%s/v1/process-definitions/%d/archive".formatted(ENGINE.restAddress(),
-                            key)))
-                    .POST(HttpRequest.BodyPublishers.noBody())
-                    .build(), HttpResponse.BodyHandlers.discarding());
-        }
+        archive(key);
 
         final var start = assertThrows(ZenBpmApiException.class, () -> client.createInstance(CreateInstanceRequest
                 .latestVersionOf(process)));
@@ -207,6 +202,49 @@ class ZenBpmErrorsIT {
                 () -> assertTrue(client
                         .processDefinition(key)
                         .archived()));
+    }
+
+    @Test
+    @DisplayName("The archival of a process cancels a workflow started on its own, and leaves one a call activity of another process started, which runs to its end")
+    void theArchivalLeavesAWorkflowAnotherProcessCalled() throws IOException, InterruptedException {
+        final var called = client
+                .deployBpmn(processAround("errors-called",
+                        """
+                                <bpmn:userTask id="Between"><bpmn:incoming>ToBetween</bpmn:incoming><bpmn:outgoing>ToEnd</bpmn:outgoing></bpmn:userTask>"""))
+                .key();
+        client.deployBpmn(processAround("errors-calling", """
+                <bpmn:callActivity id="Between">
+                  <bpmn:extensionElements><zenbpm:calledElement processId="errors-called" /></bpmn:extensionElements>
+                  <bpmn:incoming>ToBetween</bpmn:incoming><bpmn:outgoing>ToEnd</bpmn:outgoing>
+                </bpmn:callActivity>"""));
+        final var onItsOwn = client
+                .createInstance(CreateInstanceRequest.latestVersionOf("errors-called"))
+                .key();
+        final var calling = client
+                .createInstance(CreateInstanceRequest.latestVersionOf("errors-calling"))
+                .key();
+        final var child = eventually(() -> client
+                .children(calling)
+                .stream()
+                .findFirst()).key();
+        final var task = eventually(() -> client
+                .jobsOf(child)
+                .stream()
+                .findFirst()).key();
+
+        archive(called);
+        final var cancelled = stateOnceEnded(onItsOwn);
+        final var stateOfTheChild = client
+                .instance(child)
+                .orElseThrow()
+                .state();
+        client.completeJob(task, null);
+
+        assertAll(
+                () -> assertEquals(ProcessInstanceRef.State.TERMINATED, cancelled),
+                () -> assertEquals(ProcessInstanceRef.State.ACTIVE, stateOfTheChild),
+                () -> assertEquals(ProcessInstanceRef.State.COMPLETED, stateOnceEnded(child)),
+                () -> assertEquals(ProcessInstanceRef.State.COMPLETED, stateOnceEnded(calling)));
     }
 
     /**
@@ -261,6 +299,46 @@ class ZenBpmErrorsIT {
                 () -> assertEquals(404, extension.getStatus()),
                 () -> assertTrue(ZenBpmErrors.isGoneJob(extension)),
                 () -> assertFalse(ZenBpmErrors.lockLost(extension)));
+    }
+
+    // as an operator does; the adapter never archives a process
+    private static void archive(final long processDefinitionKey) throws IOException, InterruptedException {
+        try (var operator = HttpClient.newHttpClient()) {
+            final var answer = operator.send(HttpRequest
+                    .newBuilder(URI.create("%s/v1/process-definitions/%d/archive".formatted(ENGINE.restAddress(),
+                            processDefinitionKey)))
+                    .POST(HttpRequest.BodyPublishers.noBody())
+                    .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(204, answer.statusCode(), answer::body);
+        }
+    }
+
+    private static ProcessInstanceRef.State stateOnceEnded(final long instanceKey) {
+        return eventually(() -> client
+                .instance(instanceKey)
+                .filter(instance -> instance.state() != ProcessInstanceRef.State.ACTIVE)).state();
+    }
+
+    // a process whose one element between its start and its end is the given one, with the id 'Between'
+    private static byte[] processAround(
+        final String processId,
+        final String element
+    ) {
+        return """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                    xmlns:zenbpm="http://zenbpm.pbinitiative.org/1.0" id="Definitions_%1$s">
+                  <bpmn:process id="%1$s" isExecutable="true">
+                    <bpmn:startEvent id="Start"><bpmn:outgoing>ToBetween</bpmn:outgoing></bpmn:startEvent>
+                    %2$s
+                    <bpmn:endEvent id="End"><bpmn:incoming>ToEnd</bpmn:incoming></bpmn:endEvent>
+                    <bpmn:sequenceFlow id="ToBetween" sourceRef="Start" targetRef="Between" />
+                    <bpmn:sequenceFlow id="ToEnd" sourceRef="Between" targetRef="End" />
+                  </bpmn:process>
+                </bpmn:definitions>
+                """
+                .formatted(processId, element)
+                .getBytes(StandardCharsets.UTF_8);
     }
 
 }

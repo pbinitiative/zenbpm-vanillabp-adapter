@@ -88,7 +88,8 @@ Every other endpoint of the engine's REST API. A proxy may refuse them all:
 - `POST /v1/jobs/{key}/assign`, `POST /v1/jobs/{key}/retries` and `GET /v1/jobs/{key}/failures`:
   assignees and retries are for operators;
 - `POST /v1/incidents/{key}/resolve`: an incident is resolved by an operator, after which the engine
-  hands the job out again, or sets the timer the incident is about
+  hands the job out again, or sets the timer the incident is about, once the value its expression reads
+  is there
   (`ZenBpmTimerExpressionsIT#aMissingVariableIsAnIncident`);
 - `POST /v1/modify/start-process-instance` and `POST /v1/modify/process-instance`;
 - `POST /v1/tests/{nodeId}/start-pprof-server` and `POST /v1/tests/{nodeId}/stop-pprof-server`;
