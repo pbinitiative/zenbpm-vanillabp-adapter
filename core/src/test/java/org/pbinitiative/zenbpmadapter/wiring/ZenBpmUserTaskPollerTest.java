@@ -73,6 +73,12 @@ class ZenBpmUserTaskPollerTest {
 
     private static final Pattern INSTANCE = Pattern.compile("processInstanceKey=(\\d+)");
 
+    /**
+     * How long a look waits for a handler slot where a case is not about the wait: long enough for
+     * a notification which returns at once, short where a case keeps every slot taken.
+     */
+    private static final Duration SHORT_WAIT = Duration.ofMillis(200);
+
     private final JobRunning jobs = new JobRunning(2);
 
     /**
@@ -280,7 +286,7 @@ class ZenBpmUserTaskPollerTest {
     }
 
     @Test
-    @DisplayName("A look which ended without a free handler slot listed not every job, so it forgets nothing")
+    @DisplayName("A look which ended because no handler slot became free listed not every job, so it forgets nothing")
     void aLookWhichListedNotEveryJobForgetsNothing() {
         jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
         listsActive(userTask(51, ROOT));
@@ -785,7 +791,58 @@ class ZenBpmUserTaskPollerTest {
     }
 
     @Test
-    @DisplayName("A user task whose notification still runs is not handed over a second time, and where every handler slot is taken, the look ends and the next one hands the rest over")
+    @DisplayName("One look hands over every user task it lists, also where they are more than the handler slots: it waits for the next free one")
+    void aLookWaitsForAFreeSlot() {
+        jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
+        listsActive(userTask(51, ROOT), userTask(52, ROOT), userTask(53, ROOT), userTask(54, ROOT), userTask(55, ROOT),
+                userTask(56, ROOT), userTask(57, ROOT));
+        jobs.invoker.answers(context -> {
+            // longer than a look needs to hand over the next one
+            LockSupport.parkNanos(Duration
+                    .ofMillis(50)
+                    .toNanos());
+            return WorkflowTaskOutcome.completionPending();
+        });
+        startsPolling(Duration.ofHours(1), Duration.ofSeconds(30));
+
+        looks();
+
+        assertAll(
+                () -> assertEquals(List.of("51-created", "52-created", "53-created", "54-created", "55-created",
+                        "56-created", "57-created"),
+                        deliveryIds()
+                                .stream()
+                                .sorted()
+                                .toList()),
+                () -> assertEquals(List.of("active/1", "terminated/1"), listings()));
+    }
+
+    @Test
+    @DisplayName("A look which ended because every handler slot stayed taken is followed by the next one at once, not one interval later, so what it left behind does not wait for longer than the slots are taken")
+    void aLookWhichRanOutOfSlotsIsFollowedAtOnce() {
+        jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
+        listsActive(userTask(51, ROOT), userTask(52, ROOT), userTask(53, ROOT));
+        final var release = new CountDownLatch(1);
+        jobs.invoker.answers(context -> {
+            await(release);
+            return WorkflowTaskOutcome.completionPending();
+        });
+        final var interval = Duration.ofSeconds(3);
+        startsPolling(interval, Duration.ofMillis(50));
+        JobRunning.await(() -> !listings().isEmpty(), "the first look");
+        final var firstLookAt = System.nanoTime();
+
+        JobRunning.await(() -> listings().size() >= 4, "further looks");
+        final var fourLooksTook = Duration.ofNanos(System.nanoTime() - firstLookAt);
+        release.countDown();
+        JobRunning.await(() -> deliveryIds().size() == 3, "the user task left behind to be told");
+        poller.unregister("shop");
+
+        assertTrue(fourLooksTook.compareTo(interval) < 0, fourLooksTook::toString);
+    }
+
+    @Test
+    @DisplayName("A user task whose notification still runs is not handed over a second time, and where every handler slot stays taken for as long as a look waits, the look ends and the next one hands the rest over")
     void aLookWithoutAFreeSlotEnds() {
         jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
         listsActive(userTask(51, ROOT));
@@ -1011,6 +1068,13 @@ class ZenBpmUserTaskPollerTest {
     // a fresh poller with its own set, as after a restart, of the module 'shop' with the process
     // 'Order' and its user task 'approve'; every handler of the module shares the same drain
     private void startsPolling(final Duration interval) {
+        startsPolling(interval, SHORT_WAIT);
+    }
+
+    private void startsPolling(
+        final Duration interval,
+        final Duration longestWaitOfALook
+    ) {
         jobs.invoker.servesUserTasks("approve");
         if (handler == null) {
             final var context = new ZenBpmProcessingContext("shop");
@@ -1022,7 +1086,7 @@ class ZenBpmUserTaskPollerTest {
             notifier = new ZenBpmUserTaskNotifier("orders", jobs.factory, collaborators, context, handler);
         }
         poller = new ZenBpmUserTaskPoller("orders", jobs.factory.rest(), jobs.factory.executor(), jobs.factory
-                .instances(), interval, jobs.metrics);
+                .instances(), interval, longestWaitOfALook, jobs.metrics);
         poller.register(notifier);
     }
 

@@ -247,6 +247,9 @@ maintainers, as their policy for the autonomous run asks.
 A notification cannot raise a BPMN error into the workflow; a method which raises one is warned
 about and the user task waits on.
 
+*"Where no slot is free the look ends, and the rest waits for the next one" is superseded by decision
+74: the look waits for a slot.*
+
 *The delivery id `<key>-canceled`, "the poller is the only source of a user task's `CANCELED`" and
 "a record the core no longer holds, after `vanillabp.delivery.retention` or once the end of its
 workflow released it, is told again after a restart" are superseded in part by decision 53: a
@@ -2369,3 +2372,27 @@ Every other `409` keeps its meaning of decision 30: it says that a job is gone o
 one of another call may be repeated. A BPMN file whose process is archived is refused with `409` too.
 That ends the deployment of the workflow module, as every file the engine refuses does, so nothing
 repeats it, and `ZenBpmErrors#refusedAsArchived` only chooses the message.
+
+### 74. A look at the user tasks waits for a handler slot
+
+A look of the user-task poller ended where no handler slot was free, and the next one started a whole
+`user-task-poll-interval` later (decision 12). A look hands jobs over much faster than a notification
+runs. So one look told the application of about as many user tasks as there are slots, and then
+nothing happened for an interval: with the defaults, four slots and five seconds, less than one user
+task a second, on a machine with nothing else to do. The blueprint `module-under-load` showed it. Its
+run was not done after 70 seconds with four slots and took 22 with 24.
+
+So the look waits for the next free slot and hands over everything it lists. The same run takes 19
+to 30 seconds with four slots since then. A look runs on a thread of its own, so its wait holds up
+neither the job stream nor the timing threads (`ZenBpmExecutor#tryExecute(Runnable, Duration)`).
+Listing again as soon as a slot became free was rejected: each such look reads every page before it
+again, and the waits of a notification which failed are counted in looks, so more looks would
+shorten them.
+
+What a look listed grows old while it waits, and a user task which is gone meanwhile must not be told
+as created. So a look waits only until it is one interval old. Then it ends, what it did not hand over
+stays out of the set, and the next look starts at once, because an interval passed already. Where every
+slot stays taken, the engine is therefore asked as often as before.
+
+The jobs of the stream and the look ask for the same slots. The dispatcher asks on the thread which
+gives a slot back, so it usually comes first, but nothing promises it.

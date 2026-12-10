@@ -72,10 +72,12 @@ import lombok.extern.slf4j.Slf4j;
  * <p>
  * <b>Threads.</b> The look is timed by the timing threads of the adapter id and runs on a virtual
  * thread of its own, so an engine slow to answer never holds the job stream's hand-overs up, and the
- * next look is timed only once a look ended. A job is handed to a handler slot with
- * {@link ZenBpmExecutor#tryExecute(Runnable)}, which never waits: where no slot is free, the look
- * ends and the rest waits for the next one, out of the set. A job whose notification still runs is
- * not handed over a second time.
+ * next look is timed only once a look ended. Where no handler slot is free, the look waits for one,
+ * so one look hands over as many jobs as it lists and not only as many as there are slots, see
+ * decision 74 in the repository's DECISIONS.md. It waits no longer than until one interval passed
+ * since it began, because what it listed grows old meanwhile. Then it ends, the rest stays out of the
+ * set, and the next look starts at once. A job whose notification still runs is not handed over a
+ * second time.
  * <p>
  * <b>Failures.</b> A look the engine did not answer adds nothing to the set, is said once per outage
  * at WARN, and the next look asks again: a failed page is never read as an empty one. A failed read
@@ -108,6 +110,11 @@ public final class ZenBpmUserTaskPoller {
 
     private final Duration interval;
 
+    /**
+     * How long after its begin a look still waits for a handler slot.
+     */
+    private final Duration longestWaitOfALook;
+
     private final ThreadFactory looks;
 
     private final ZenBpmMetrics metrics;
@@ -137,6 +144,13 @@ public final class ZenBpmUserTaskPoller {
 
     // read and written by the thread of a look only, and looks never overlap
     private long lookNumber;
+
+    // read and written by the thread of a look only: when this look began, as System.nanoTime() says
+    private long lookBegan;
+
+    // read and written by the thread of a look only: whether the last look ended because every
+    // handler slot was taken for as long as it waited
+    private boolean ranOutOfSlots;
 
     // read and written by the thread of a look only: what the last look which listed every job
     // listed
@@ -180,6 +194,19 @@ public final class ZenBpmUserTaskPoller {
         final Duration interval,
         final ZenBpmMetrics metrics
     ) {
+        this(adapterId, rest, executor, instances, interval, interval, metrics);
+    }
+
+    ZenBpmUserTaskPoller(
+        final String adapterId,
+        final ZenBpmRestClient rest,
+        final ZenBpmExecutor executor,
+        final ZenBpmInstanceCache instances,
+        final Duration interval,
+        final Duration longestWaitOfALook,
+        final ZenBpmMetrics metrics
+    ) {
+        this.longestWaitOfALook = longestWaitOfALook;
         this.adapterId = adapterId;
         this.rest = rest;
         this.executor = executor;
@@ -237,7 +264,7 @@ public final class ZenBpmUserTaskPoller {
             looking = true;
             // a look which met the stop of the last module still runs, and times the next one
             if (!lookRuns) {
-                timeTheNextLook();
+                timeTheNextLook(interval);
             }
         }
     }
@@ -271,6 +298,8 @@ public final class ZenBpmUserTaskPoller {
      */
     void look() {
         ++lookNumber;
+        lookBegan = System.nanoTime();
+        ranOutOfSlots = false;
         metrics.userTaskPoll(adapterId);
         final var userTaskTypes = new LinkedHashSet<String>();
         modules
@@ -351,8 +380,9 @@ public final class ZenBpmUserTaskPoller {
         final var look = lookNumber;
         final boolean handedOver;
         try {
-            handedOver = executor
-                    .tryExecute(() -> deliver(job, delivery, retry, look, new Modules(modulesNow, startsSoFar)));
+            handedOver = executor.tryExecute(
+                    () -> deliver(job, delivery, retry, look, new Modules(modulesNow, startsSoFar)),
+                    longestWaitOfALook.minusNanos(System.nanoTime() - lookBegan));
         } catch (final RejectedExecutionException e) {
             running.remove(job.key());
             log.debug("ZenBPM[{}]: the adapter shuts down, so user task {} is not handed over", adapterId, job.key());
@@ -360,9 +390,10 @@ public final class ZenBpmUserTaskPoller {
         }
         if (!handedOver) {
             running.remove(job.key());
+            ranOutOfSlots = true;
             log.debug(
-                    "ZenBPM[{}]: every handler slot is taken, so user task {} and the ones behind it wait for the next look",
-                    adapterId, job.key());
+                    "ZenBPM[{}]: every handler slot was taken until the look was {} old, so user task {} and the ones behind it wait for the next look, which starts now",
+                    adapterId, longestWaitOfALook, job.key());
         }
         return handedOver;
     }
@@ -504,10 +535,10 @@ public final class ZenBpmUserTaskPoller {
     }
 
     // called holding this, so the timed look cannot start before it is the one timed
-    private void timeTheNextLook() {
+    private void timeTheNextLook(final Duration pause) {
         final var timed = new TimedLook();
         try {
-            timed.future = timing.schedule(timed, interval.toNanos(), TimeUnit.NANOSECONDS);
+            timed.future = timing.schedule(timed, pause.toNanos(), TimeUnit.NANOSECONDS);
         } catch (final RejectedExecutionException e) {
             // the timing threads stop only once the adapter shuts down
             looking = false;
@@ -533,10 +564,12 @@ public final class ZenBpmUserTaskPoller {
         try {
             look();
         } finally {
+            // a look which ran out of slots took an interval already, and left jobs behind
+            final var pause = ranOutOfSlots ? Duration.ZERO : interval;
             synchronized (this) {
                 lookRuns = false;
                 if (looking) {
-                    timeTheNextLook();
+                    timeTheNextLook(pause);
                 }
             }
         }

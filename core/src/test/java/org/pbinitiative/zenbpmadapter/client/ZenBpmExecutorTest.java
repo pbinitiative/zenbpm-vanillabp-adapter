@@ -540,6 +540,65 @@ class ZenBpmExecutorTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("executionModels")
+    @DisplayName("tryExecute with a time waits for a slot no longer than that, takes one which becomes free meanwhile, and is refused where the executor shuts down while it waits")
+    void tryExecuteWaitsNoLongerThanItIsTold(
+        final String model,
+        final IntFunction<ZenBpmExecutor> executionModel
+    ) throws Exception {
+        final var executor = executionModel.apply(1);
+        final var release = new CountDownLatch(1);
+        final var releaseTheSecond = new CountDownLatch(1);
+        try {
+            takeEverySlot(executor, 1, release);
+            final var ran = new AtomicInteger();
+            final var waited = System.nanoTime();
+            assertFalse(executor.tryExecute(ran::incrementAndGet, Duration.ofMillis(150)));
+            assertTrue(System.nanoTime() - waited >= Duration
+                    .ofMillis(150)
+                    .toNanos(), "it waited for as long as it was told");
+            assertFalse(executor.tryExecute(ran::incrementAndGet, Duration.ZERO.minusSeconds(1)));
+
+            final var inside = new CountDownLatch(1);
+            final var handedOver = new AtomicReference<Boolean>();
+            final var submitter = Thread
+                    .ofPlatform()
+                    .start(() -> handedOver.set(executor.tryExecute(() -> {
+                        inside.countDown();
+                        awaitQuietly(releaseTheSecond);
+                    }, Duration.ofMillis(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK))));
+            untilItWaitsForASlot(submitter);
+            release.countDown();
+            assertTrue(inside.await(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK, TimeUnit.MILLISECONDS));
+            submitter.join(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK);
+            assertEquals(Boolean.TRUE, handedOver.get());
+
+            final var refusal = new AtomicReference<RuntimeException>();
+            final var late = Thread
+                    .ofPlatform()
+                    .start(() -> {
+                        try {
+                            executor.tryExecute(ran::incrementAndGet, Duration.ofMillis(
+                                    UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK));
+                        } catch (final RuntimeException e) {
+                            refusal.set(e);
+                        }
+                    });
+            untilItWaitsForASlot(late);
+            executor.shutdown();
+            late.join(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK);
+            assertInstanceOf(RejectedExecutionException.class, refusal.get());
+            assertThrows(RejectedExecutionException.class, () -> executor.tryExecute(ran::incrementAndGet, Duration
+                    .ofSeconds(1)));
+            assertEquals(0, ran.get(), "a refused handler never ran");
+        } finally {
+            release.countDown();
+            releaseTheSecond.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("executionModels")
     @DisplayName("A submission waiting for a slot is refused when the executor shuts down")
     void aWaitingSubmissionIsRefusedAtShutdown(
         final String model,

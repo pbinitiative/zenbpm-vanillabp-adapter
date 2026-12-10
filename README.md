@@ -453,7 +453,10 @@ but long enough, because a cancellation is told only while the engine still list
 job, and one whose job the engine deleted with its instance's history before a look reached it,
 while a node was down for example, is never told. A look starts one interval after the last one
 ended, so a notification is told one interval and the time of a look late, and later where every
-handler slot is taken or the engine does not answer. One which threw is told again by the next look,
+handler slot is taken or the engine does not answer. Where a look lists more than there are free
+slots, it waits for the next one (`ZenBpmUserTaskPollerTest#aLookWaitsForAFreeSlot`), until it is one
+interval old. Then it ends, and the next look starts at once
+(`ZenBpmUserTaskPollerTest#aLookWhichRanOutOfSlotsIsFollowedAtOnce`, decision 74). One which threw is told again by the next look,
 and after each further failure by a look which waits twice as many looks, at most 64, so it cannot
 take the handler slots from the others; its failure is logged at WARN, and a failure right after
 another at DEBUG. A user task whose workflow module starts after the first look is told once it

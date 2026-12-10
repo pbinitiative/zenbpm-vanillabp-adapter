@@ -421,7 +421,9 @@ default; `virtual` runs each on a virtual thread, `worker-threads-bound` of them
 `ZenBpmAdapterConfigurationTest#platformThreadsAreTheirOwnBound`). Each job type is subscribed with
 the number of slots as the number of its jobs the engine may hand to this node at once
 (`ZenBpmJobStreamTest#everySubscriptionCarriesItsSettings`). What a handler may assume about its
-thread is on [Home](Home#what-a-handler-may-assume-about-its-thread).
+thread is on [Home](Home#what-a-handler-may-assume-about-its-thread). The notification of a user task
+runs in a slot as well. Where more user tasks wait than slots are free, they are told one after the
+other as slots become free (`ZenBpmUserTaskPollerTest#aLookWaitsForAFreeSlot`).
 
 **The lock of a job.** `job-timeout` is how long the engine locks a job to the node which got it.
 The adapter subscribes each job type with it and renews the lock while the handler runs, once half

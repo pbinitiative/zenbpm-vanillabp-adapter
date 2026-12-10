@@ -46,7 +46,7 @@ blueprints-modules/module-process-driver                not-runnable
 blueprints-modules/module-simulator                     not-runnable
 blueprints-modules/module-single                        runs
 blueprints-modules/module-standalone                    runs
-blueprints-modules/module-under-load                    not-runnable
+blueprints-modules/module-under-load                    runs
 blueprints-persistence/persistence-active-record        runs
 blueprints-persistence/persistence-audited-aggregate    runs
 blueprints-persistence/persistence-custom               runs
