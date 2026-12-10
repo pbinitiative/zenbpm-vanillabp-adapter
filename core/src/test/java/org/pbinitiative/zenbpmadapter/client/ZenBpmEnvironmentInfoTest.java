@@ -68,6 +68,20 @@ class ZenBpmEnvironmentInfoTest {
     }
 
     @Test
+    @DisplayName("The tested engine is named by its release and its commit, and by the commit alone while the build names no release")
+    void theTestedEngineIsNamedByItsRelease() {
+        assertAll(
+                () -> assertEquals("ZenBPM v1.11.0 (commit b04e7d0f)", ZenBpmEnvironmentInfo.engineOf("v1.11.0",
+                        "b04e7d0f")),
+                () -> assertEquals("engine commit b04e7d0f", ZenBpmEnvironmentInfo.engineOf("${zenbpm.version}",
+                        "b04e7d0f")),
+                () -> assertTrue(ZenBpmEnvironmentInfo
+                        .testedEngine()
+                        .contains("commit %s".formatted(EngineUnderTest.pinnedCommit())),
+                        ZenBpmEnvironmentInfo::testedEngine));
+    }
+
+    @Test
     @DisplayName("One line names the addresses, the client id, the engine's version and commit, and the commit tested with")
     void oneLineNamesTheEnvironment(final CapturedOutput output) {
         engine.answers("GET", "/system/status", 200, status(TESTED_SHORT_COMMIT));
@@ -82,9 +96,9 @@ class ZenBpmEnvironmentInfoTest {
                     () -> assertTrue(output
                             .getAllOfThisTest()
                             .contains(
-                                    "INFO  o.p.z.client.ZenBpmEnvironmentInfo - ZenBPM[orders]: engine at %s, job stream at 127.0.0.1:9191 with client id 'node-7': version 1.2.0, commit %s, node(s) node-1, node-2; this adapter was tested with engine commit %s"
-                                            .formatted(engine.address(), TESTED_SHORT_COMMIT, EngineUnderTest
-                                                    .pinnedCommit())),
+                                    "INFO  o.p.z.client.ZenBpmEnvironmentInfo - ZenBPM[orders]: engine at %s, job stream at 127.0.0.1:9191 with client id 'node-7': version 1.2.0, commit %s, node(s) node-1, node-2; this adapter was tested with %s"
+                                            .formatted(engine.address(), TESTED_SHORT_COMMIT, ZenBpmEnvironmentInfo
+                                                    .testedEngine())),
                             output.getAllOfThisTest()),
                     () -> assertEquals(List.of(), report.findings()),
                     () -> assertEquals(Optional.of(new EngineStatus("1.2.0", TESTED_SHORT_COMMIT, List.of("node-1",
@@ -102,8 +116,8 @@ class ZenBpmEnvironmentInfoTest {
 
             assertAll(
                     () -> assertEquals(List.of(
-                            new Finding("warn", StartupTopic.INFRASTRUCTURE, "zenbpm adapter 'orders'", "The engine reports commit 0123456789ab (version 1.2.0), but this adapter was tested with engine commit %s, and an engine is supported only where it was tested. Run the engine image this adapter's release names, or an adapter release tested with this engine."
-                                    .formatted(EngineUnderTest.pinnedCommit()))),
+                            new Finding("warn", StartupTopic.INFRASTRUCTURE, "zenbpm adapter 'orders'", "The engine runs commit 0123456789ab (it reports version 1.2.0), but this adapter was tested with %s, and an engine is supported only where it was tested. Run that engine, or an adapter release tested with this one."
+                                    .formatted(ZenBpmEnvironmentInfo.testedEngine()))),
                             report.findings()),
                     () -> assertTrue(report.showsInTheBlock(report
                             .findings()
@@ -116,6 +130,24 @@ class ZenBpmEnvironmentInfoTest {
                     () -> assertTrue(output
                             .getAllOfThisTest()
                             .contains("commit 0123456789ab"), output.getAllOfThisTest()));
+        }
+    }
+
+    @Test
+    @DisplayName("An engine which reports no commit, as one built in an IDE, is one warning which says that the adapter cannot tell, not that it is another engine")
+    void anUnknownCommitIsNotCalledAnotherEngine() {
+        engine.answers("GET", "/system/status", 200, status("unknown"));
+
+        try (var factory = new ZenBpmClientFactory(ADAPTER_ID, configuration(), () -> "shop")) {
+            ZenBpmEnvironmentInfo.logOnce(factory, new ZenBpmFindings(report));
+
+            assertEquals(List.of(new Finding("warn", StartupTopic.INFRASTRUCTURE, "zenbpm adapter 'orders'", """
+                    The engine reports version 1.2.0, but not which commit it was built from ('unknown'), so this \
+                    adapter cannot tell whether it is %s, which it was tested with. The version alone does not say it, \
+                    because later builds of the engine report the version of the last release as well. An engine you \
+                    built yourself, for example in an IDE, often reports no commit, and while you develop that is fine \
+                    where you know what you built. Everywhere else run the engine's released image, which reports its \
+                    commit.""".formatted(ZenBpmEnvironmentInfo.testedEngine()))), report.findings());
         }
     }
 
@@ -192,11 +224,11 @@ class ZenBpmEnvironmentInfoTest {
                     () -> assertEquals(
                             List.of(new Finding("warn", StartupTopic.INFRASTRUCTURE, "zenbpm adapter 'orders'", """
                                     The engine at %s did not say which version it runs: GET /system/status got no \
-                                    answer (java.net.ConnectException). So it is unknown whether it runs engine commit \
-                                    %s, which this adapter was tested with, and an engine this adapter was not tested \
+                                    answer (java.net.ConnectException). So it is unknown whether it runs %s, \
+                                    which this adapter was tested with, and an engine this adapter was not tested \
                                     with is not supported. Check that the engine answers GET /system/status; the next \
                                     start asks again."""
-                                    .formatted(configuration.getRestAddress(), EngineUnderTest.pinnedCommit()))),
+                                    .formatted(configuration.getRestAddress(), ZenBpmEnvironmentInfo.testedEngine()))),
                             report.findings()),
                     () -> assertTrue(report.showsInTheBlock(report
                             .findings()
@@ -216,8 +248,8 @@ class ZenBpmEnvironmentInfoTest {
             assertTrue(output
                     .getAllOfThisTest()
                     .contains(
-                            "WARN  o.p.z.client.ZenBpmFindings - zenbpm adapter 'orders': The engine reports commit 0123456789ab (version 1.2.0), but this adapter was tested with engine commit %s"
-                                    .formatted(EngineUnderTest.pinnedCommit())),
+                            "WARN  o.p.z.client.ZenBpmFindings - zenbpm adapter 'orders': The engine runs commit 0123456789ab (it reports version 1.2.0), but this adapter was tested with %s"
+                                    .formatted(ZenBpmEnvironmentInfo.testedEngine())),
                     output.getAllOfThisTest());
         }
     }

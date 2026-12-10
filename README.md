@@ -818,8 +818,8 @@ copied (decision 60 in [`DECISIONS.md`](./DECISIONS.md)):
   `ZenBpmDeploymentServiceTest#noneWarnsNamingTheAlternatives`), and so is
   `message-start-lookup: scan` (`ZenBpmMessageStartScanIT`,
   `ZenBpmDeployingTest#theProcessesAMessageStartsAreNamedOnce`);
-- an engine which runs another commit than the one this adapter was tested with, or which does not
-  say which one it runs, is a warning under `INFRASTRUCTURE` (`ZenBpmEnvironmentInfoTest`), and so
+- an engine which runs another commit than the release this adapter was tested with, or which does
+  not say its commit, as one built in an IDE, is a warning under `INFRASTRUCTURE` (`ZenBpmEnvironmentInfoTest`), and so
   is a model the start could not read or a count the engine did not give
   (`ZenBpmDeployingTest#versionsWhichCannotBeReadAreNamed`, `ZenBpmProcessVersionCatalogTest`);
 - a process id a workflow module declares without bringing its model, as the old id of a renamed

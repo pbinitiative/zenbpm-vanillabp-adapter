@@ -535,8 +535,10 @@ where its fix lies, and names the property keys to set, written out in full so t
 - **every other value which cannot work ends the start** before anything is deployed, together with
   every other reason found, so the keys of two adapter ids got wrong are named in one start
   (`ZenBpmStartupValidationBootTest#twoAdapterIdsWhichEndTheStartAreNamedInOneStart`);
-- **an engine which runs another commit** than the one this adapter was tested with, or does not say
-  which one it runs, is a warning (`ZenBpmEnvironmentInfoTest#anotherCommitIsOneWarning`).
+- **an engine which runs another commit** than the release this adapter was tested with is a warning
+  (`ZenBpmEnvironmentInfoTest#anotherCommitIsOneWarning`), and so is one which does not say its
+  commit, as an engine you built in an IDE: the adapter cannot tell then whether it is that release
+  (`ZenBpmEnvironmentInfoTest#anUnknownCommitIsNotCalledAnotherEngine`).
 
 What ends the deployment of a workflow module: a model ZenBPM cannot run, `by-adapter`, a process
 declared in two files, a message which starts one workflow and which another waits for, two

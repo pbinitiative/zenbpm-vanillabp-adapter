@@ -221,7 +221,8 @@ newer. It is ZenBPM `v1.11.0`:
 - commit `b04e7d0fa7f152325dfa26d0525547333e529540`,
 - image `ghcr.io/pbinitiative/zenbpm@sha256:3a24330e5c842d16f5b5893179d94320c0d3a9f6b52335a06053106197203d0d`.
 
-At startup the adapter asks the engine which commit it runs, and warns where it is another one
-(`ZenBpmEnvironmentInfoTest#anotherCommitIsOneWarning`). A newer engine may work; nobody tested
+At startup the adapter asks the engine which commit it runs, and warns where it is another one or the
+engine does not say it (`ZenBpmEnvironmentInfoTest#anotherCommitIsOneWarning`). The version is not
+enough: builds after a release report the version of that release as well. A newer engine may work; nobody tested
 it. The adapter's nightly build runs its tests against the engine's newest build as well, as an
 early warning (`NightlyWorkflowTest`), and that is no promise either.
