@@ -418,27 +418,29 @@ for. Notifications come from `ZenBpmUserTaskPoller` (one per adapter id, decisio
 lists `GET /v1/jobs?jobType=<scoped>&state=active` and `state=terminated` per type, page by page to
 the last (the engine filters by neither time nor key), skips a job of another element type, and
 hands each job and event not in its seen-set (per node; a delivery is forgotten once two complete
-looks in a row no longer list it) to a handler slot with `tryExecute`. There
+looks in a row no longer list it) to a handler slot, for which it waits one interval at most, all
+waits of a look together; the next look then starts at once with the list behind the one this look
+ended in, and a job handed over after a wait is read again before its creation is told (decision
+74). There
 `ZenBpmUserTaskNotifier` of the module whose claimed process the job's instance belongs to (instance
 cache) builds the context: `TaskEvent CREATED` resp. `CANCELED`, `taskKind = USER_TASK`, task id =
 job key, delivery id = `job.key + "-created"` resp. the job key alone (decision 53), the root as
 the workflow (decision 28), and after the core took it, the module's open-task probe as a wake-up.
 A terminated job never seen active is told as `CANCELED` only; the delivery record makes a restarted
-node harmless. A look which fails is never read as an empty one; a notification which found no free slot
-waits for the next look, and one which threw or met the module's stop is told again by the next
-look, then after a wait which doubles with each failure, at most 64 looks. A job of a process no
-running module claims is not handed over again until a module starts. The stream is deliberately NOT
-subscribed to user-task types (decision 12): a lock would have to be renewed for the whole life of a
-user task, and a terminated job is never delivered. Because the poller reports every cancelled user
-task, the open-task probe of section 4.3 answers CANNOT_SAY for user-task definitions: the
-platform's contract forbids a second source for the same cancellation. `COMPLETE_USER_TASK` /
-`CANCEL_USER_TASK` are the job commands of `COMPLETE_TASK` / `CANCEL_TASK` (section 4.3,
-`ZenBpmTaskOutcomes`, built once per kind, whose messages say "user task"), and their check before
-the commit refuses a job which is no user task as not found, as the task's check refuses a user task
-(decision 51). The engine sets the job of a user task `terminated` once a boundary error event or an
-error event sub-process catches the code of `cancelUserTask`, so the poller then tells the
-application `CANCELED`, once, as the Camunda 7 adapter does (decision 50); a completed user task is
-not told as cancelled.
+node harmless. A look which fails is never read as an empty one, and a notification which threw or
+met the module's stop is told again by the next look, then after a wait which doubles with each
+failure, at most 64 looks. A job of a process no running module claims is not handed over again
+until a module starts. The stream is deliberately NOT subscribed to user-task types (decision 12): a
+lock would have to be renewed for the whole life of a user task, and a terminated job is never
+delivered. Because the poller reports every cancelled user task, the open-task probe of section 4.3
+answers CANNOT_SAY for user-task definitions: the platform's contract forbids a second source for
+the same cancellation. `COMPLETE_USER_TASK` / `CANCEL_USER_TASK` are the job commands of
+`COMPLETE_TASK` / `CANCEL_TASK` (section 4.3, `ZenBpmTaskOutcomes`, built once per kind, whose
+messages say "user task"), and their check before the commit refuses a job which is no user task as
+not found, as the task's check refuses a user task (decision 51). The engine sets the job of a user
+task `terminated` once a boundary error event or an error event sub-process catches the code of
+`cancelUserTask`, so the poller then tells the application `CANCELED`, once, as the Camunda 7
+adapter does (decision 50); a completed user task is not told as cancelled.
 
 A process id a workflow service declares without a model (the old id of a renamed process) is
 served by `ZenBpmDeclaredProcessWorkers` (S6.4.1) when its module starts processing: the methods'

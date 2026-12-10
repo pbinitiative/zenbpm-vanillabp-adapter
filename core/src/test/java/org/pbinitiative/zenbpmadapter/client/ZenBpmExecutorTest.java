@@ -459,11 +459,19 @@ class ZenBpmExecutorTest {
                     .get(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK, TimeUnit.MILLISECONDS));
             assertInstanceOf(IllegalStateException.class, refusal.getCause());
             assertEquals(
-                    "ZenBPM[orders]: a timing thread waited for a slot, which holds the job stream back for as long as a handler runs; use tryExecute there",
+                    "ZenBPM[orders]: a timing thread waited for a slot, which holds the job stream back for as long as a handler runs; use tryExecute without a time there",
                     refusal
                             .getCause()
                             .getMessage());
             assertTrue(trying.get(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK, TimeUnit.MILLISECONDS));
+
+            final var waitingForATime = executor
+                    .timing()
+                    .submit(() -> executor.tryExecute(() -> {
+                    }, Duration.ofMillis(1)));
+            final var refusalOfTheTime = assertThrows(ExecutionException.class, () -> waitingForATime
+                    .get(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK, TimeUnit.MILLISECONDS));
+            assertInstanceOf(IllegalStateException.class, refusalOfTheTime.getCause());
         } finally {
             executor.shutdownNow();
         }
@@ -557,6 +565,11 @@ class ZenBpmExecutorTest {
                     .ofMillis(150)
                     .toNanos(), "it waited for as long as it was told");
             assertFalse(executor.tryExecute(ran::incrementAndGet, Duration.ZERO.minusSeconds(1)));
+            // further below zero than a long of nanoseconds goes
+            assertFalse(executor.tryExecute(ran::incrementAndGet, Duration.ofDays(-365_000)));
+            assertTrue(System.nanoTime() - waited < Duration
+                    .ofMillis(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK)
+                    .toNanos(), "it waited no longer than it was told");
 
             final var inside = new CountDownLatch(1);
             final var handedOver = new AtomicReference<Boolean>();
@@ -565,7 +578,7 @@ class ZenBpmExecutorTest {
                     .start(() -> handedOver.set(executor.tryExecute(() -> {
                         inside.countDown();
                         awaitQuietly(releaseTheSecond);
-                    }, Duration.ofMillis(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK))));
+                    }, Duration.ofDays(365_000))));
             untilItWaitsForASlot(submitter);
             release.countDown();
             assertTrue(inside.await(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK, TimeUnit.MILLISECONDS));

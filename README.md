@@ -452,14 +452,22 @@ key, so it reads more the more terminated user tasks the engine keeps: set `hist
 but long enough, because a cancellation is told only while the engine still lists the terminated
 job, and one whose job the engine deleted with its instance's history before a look reached it,
 while a node was down for example, is never told. A look starts one interval after the last one
-ended, so a notification is told one interval and the time of a look late, and later where every
-handler slot is taken or the engine does not answer. Where a look lists more than there are free
-slots, it waits for the next one (`ZenBpmUserTaskPollerTest#aLookWaitsForAFreeSlot`), until it is one
-interval old. Then it ends, and the next look starts at once
-(`ZenBpmUserTaskPollerTest#aLookWhichRanOutOfSlotsIsFollowedAtOnce`, decision 74). One which threw is told again by the next look,
-and after each further failure by a look which waits twice as many looks, at most 64, so it cannot
-take the handler slots from the others; its failure is logged at WARN, and a failure right after
-another at DEBUG. A user task whose workflow module starts after the first look is told once it
+ended, or at once where that one had waited an interval for free handler slots. So a notification is
+told one interval and the time of a look late, and later where every handler slot is taken or the
+engine does not answer.
+
+Where a look lists more user tasks than there are free handler slots, it waits for a slot to become
+free (`ZenBpmUserTaskPollerTest#aLookWaitsForAFreeSlot`), for one interval at most, all its waits
+together (`ZenBpmUserTaskPollerTest#theWaitsOfALookAreCountedTogether`). Then it ends, an INFO says
+once that user tasks are told late, and the next look starts at once
+(`ZenBpmUserTaskPollerTest#aLookWhichRanOutOfSlotsIsFollowedAtOnce`) with the list behind the one the
+last look ended in (`ZenBpmUserTaskPollerTest#theListBehindTheOneALookEndedInComesFirst`). A user task
+handed over after a wait is read again first, so one which is gone meanwhile is not told as created
+(`ZenBpmUserTaskPollerTest#aUserTaskWhichWentWhileTheLookWaitedIsNotToldAsCreated`, decision 74).
+
+A notification whose method threw is told again by the next look, and after each further failure by a
+look which waits twice as many looks, at most 64, so it cannot take the handler slots from the
+others; its failure is logged at WARN, and a failure right after another at DEBUG. A user task whose workflow module starts after the first look is told once it
 started. A user task told as cancelled is not told as created afterwards by the same node, even
 where a lagging node of the engine lists it active again. A cancelled user task wakes its workflow
 up, so a service task left open in a cancelled instance is told as cancelled as well.

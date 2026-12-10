@@ -86,7 +86,7 @@ specific level wins (`ZenBpmOverlayResolutionTest`). A duration is written as in
 | `retry-backoff` | adapter, workflow module, workflow, task | none | how long the engine waits before it hands out the job of a handler which threw again |
 | `shutdown-grace` | adapter | `PT20S` | how long a shutdown waits for the handlers still running |
 | `workflow-visibility-timeout` | adapter | `PT2S` | how long a workflow just started may stay invisible to a question, and how long a message waits before it is published again |
-| `user-task-poll-interval` | adapter | `PT5S` | how often the adapter looks for user tasks; `PT0S` switches the looks off |
+| `user-task-poll-interval` | adapter | `PT5S` | how often the adapter looks for user tasks, and how long one look waits for free handler slots at most; `PT0S` switches the looks off |
 | `history-time-to-live` | adapter, workflow module, workflow | none, the engine's own | how long the engine keeps an ended workflow, sent with every start in whole seconds |
 | `instance-cache-max-entries` | adapter | `10000` | how many process instances the adapter remembers what it read of; `0` remembers none |
 | `message-start-lookup` | adapter | `start-row` | how a workflow a message started is found: `start-row`, `scan` or `refuse` |

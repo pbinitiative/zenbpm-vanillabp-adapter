@@ -5,6 +5,8 @@
 package org.pbinitiative.zenbpmadapter.wiring;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -74,9 +76,10 @@ import lombok.extern.slf4j.Slf4j;
  * thread of its own, so an engine slow to answer never holds the job stream's hand-overs up, and the
  * next look is timed only once a look ended. Where no handler slot is free, the look waits for one,
  * so one look hands over as many jobs as it lists and not only as many as there are slots, see
- * decision 74 in the repository's DECISIONS.md. It waits no longer than until one interval passed
- * since it began, because what it listed grows old meanwhile. Then it ends, the rest stays out of the
- * set, and the next look starts at once. A job whose notification still runs is not handed over a
+ * decision 74 in the repository's DECISIONS.md. All its waits together last one interval at most.
+ * Then it ends, the rest stays out of the set, and the next look starts at once, with the list behind
+ * the one it ended in. What a look listed grows old while it waits, so a job handed over after a wait
+ * is read again before its creation is told. A job whose notification still runs is not handed over a
  * second time.
  * <p>
  * <b>Failures.</b> A look the engine did not answer adds nothing to the set, is said once per outage
@@ -111,7 +114,7 @@ public final class ZenBpmUserTaskPoller {
     private final Duration interval;
 
     /**
-     * How long after its begin a look still waits for a handler slot.
+     * How long one look waits for handler slots, all its waits together.
      */
     private final Duration longestWaitOfALook;
 
@@ -145,8 +148,19 @@ public final class ZenBpmUserTaskPoller {
     // read and written by the thread of a look only, and looks never overlap
     private long lookNumber;
 
-    // read and written by the thread of a look only: when this look began, as System.nanoTime() says
-    private long lookBegan;
+    // read and written by the thread of a look only: how long this look may still wait for slots
+    private Duration waitLeft = Duration.ZERO;
+
+    // read and written by the thread of a look only: whether this look waited for a slot since it
+    // read the page it hands over, so a job of the page may be gone
+    private boolean waitedSinceTheListing;
+
+    // read and written by the thread of a look only: which of the lists the next look reads first
+    private int firstListing;
+
+    // read and written by the thread of a look only: whether the looks ran out of slots, and no look
+    // reached its end since then
+    private boolean behind;
 
     // read and written by the thread of a look only: whether the last look ended because every
     // handler slot was taken for as long as it waited
@@ -206,13 +220,13 @@ public final class ZenBpmUserTaskPoller {
         final Duration longestWaitOfALook,
         final ZenBpmMetrics metrics
     ) {
-        this.longestWaitOfALook = longestWaitOfALook;
         this.adapterId = adapterId;
         this.rest = rest;
         this.executor = executor;
         this.timing = executor.timing();
         this.instances = instances;
         this.interval = interval;
+        this.longestWaitOfALook = longestWaitOfALook;
         this.metrics = metrics;
         this.looks = Thread
                 .ofVirtual()
@@ -252,9 +266,10 @@ public final class ZenBpmUserTaskPoller {
                 each look lists the active and the terminated jobs of each type, every page of them, so a look \
                 reads more the more terminated user tasks the engine keeps, until the history-time-to-live of \
                 their workflows passed, and a cancellation is told only while the engine still lists its job. A \
-                look starts one interval after the last one ended, so a creation or a cancellation reaches the \
-                application one interval and the time of a look late, and later where every handler slot is \
-                taken or the engine does not answer""", adapterId, module.workflowModuleId(),
+                look starts one interval after the last one ended, or at once where that one had waited an \
+                interval for free handler slots. So a creation or a cancellation reaches the application one \
+                interval and the time of a look late, and later where every handler slot is taken or the engine \
+                does not answer""", adapterId, module.workflowModuleId(),
                 String.join(", ", userTaskTypes), interval,
                 ZenBpmAdapterConfiguration.propertyKey(adapterId, "user-task-poll-interval"));
         synchronized (this) {
@@ -298,7 +313,7 @@ public final class ZenBpmUserTaskPoller {
      */
     void look() {
         ++lookNumber;
-        lookBegan = System.nanoTime();
+        waitLeft = longestWaitOfALook;
         ranOutOfSlots = false;
         metrics.userTaskPoll(adapterId);
         final var userTaskTypes = new LinkedHashSet<String>();
@@ -308,9 +323,11 @@ public final class ZenBpmUserTaskPoller {
         final var listed = new HashSet<Delivery>();
         var everyJobListed = true;
         try {
-            for (final var userTaskType : userTaskTypes) {
-                if (!lookAt(userTaskType, JobRef.State.ACTIVE, TaskEvent.Event.CREATED, listed) || !lookAt(
-                        userTaskType, JobRef.State.TERMINATED, TaskEvent.Event.CANCELED, listed)) {
+            for (final var listing : listingsInTheirOrder(userTaskTypes)) {
+                // the next look begins behind the list this one ends in, so no list waits for ever
+                // for the ones before it
+                ++firstListing;
+                if (!lookAt(listing, listed)) {
                     everyJobListed = false;
                     break;
                 }
@@ -320,6 +337,8 @@ public final class ZenBpmUserTaskPoller {
             return;
         }
         if (everyJobListed) {
+            firstListing = 0;
+            behind = false;
             forgetWhatIsNoLongerListed(listed);
         }
         if (outage) {
@@ -328,21 +347,35 @@ public final class ZenBpmUserTaskPoller {
         }
     }
 
+    // the active jobs of a type before the terminated ones, from the first type on, except after a look
+    // which did not reach its end
+    private List<Listing> listingsInTheirOrder(final Set<String> userTaskTypes) {
+        final var listings = new ArrayList<Listing>();
+        for (final var userTaskType : userTaskTypes) {
+            listings.add(new Listing(userTaskType, JobRef.State.ACTIVE, TaskEvent.Event.CREATED));
+            listings.add(new Listing(userTaskType, JobRef.State.TERMINATED, TaskEvent.Event.CANCELED));
+        }
+        if (!listings.isEmpty()) {
+            firstListing %= listings.size();
+            Collections.rotate(listings, -firstListing);
+        }
+        return listings;
+    }
+
     // false where a job could not be handed over, which ends the look
     private boolean lookAt(
-        final String userTaskType,
-        final JobRef.State state,
-        final TaskEvent.Event event,
+        final Listing listing,
         final Set<Delivery> listed
     ) {
         final var filter = JobFilter
                 .anyJob()
-                .withJobType(userTaskType)
-                .withState(state);
+                .withJobType(listing.userTaskType())
+                .withState(listing.state());
         for (var page = 1;; ++page) {
             final var jobs = rest.jobs(filter.withPage(page));
+            waitedSinceTheListing = false;
             for (final var job : jobs.items()) {
-                if (!handOver(job, event, listed)) {
+                if (!handOver(job, listing.event(), listed)) {
                     return false;
                 }
             }
@@ -361,41 +394,78 @@ public final class ZenBpmUserTaskPoller {
         if (!job.isAUserTask()) {
             return true;
         }
-        final var delivery = new Delivery(job.key(), event);
-        listed.add(delivery);
-        final Retry retry;
-        final long startsSoFar;
-        synchronized (seen) {
-            if (seen.contains(delivery) || nobodys.contains(delivery) || toldAsCancelled(delivery)) {
-                return true;
-            }
-            retry = retries.get(delivery);
-            startsSoFar = starts;
-        }
-        // after the starts were counted, so a module which starts later than this is counted
-        final var modulesNow = List.copyOf(modules.values());
-        if (((retry != null) && (retry.dueLook() > lookNumber)) || !running.add(job.key())) {
-            return true;
-        }
-        final var look = lookNumber;
-        final boolean handedOver;
-        try {
-            handedOver = executor.tryExecute(
-                    () -> deliver(job, delivery, retry, look, new Modules(modulesNow, startsSoFar)),
-                    longestWaitOfALook.minusNanos(System.nanoTime() - lookBegan));
-        } catch (final RejectedExecutionException e) {
-            running.remove(job.key());
-            log.debug("ZenBPM[{}]: the adapter shuts down, so user task {} is not handed over", adapterId, job.key());
+        // the last module stopped while the look listed or waited
+        if (modules.isEmpty()) {
             return false;
         }
+        final var delivery = new Delivery(job.key(), event);
+        listed.add(delivery);
+        // before the deliveries done with are read: a notification which returns puts its delivery
+        // among them first and gives the job back then, so it is either still running or found there
+        if (!running.add(job.key())) {
+            return true;
+        }
+        var handedOver = false;
+        try {
+            final Retry retry;
+            synchronized (seen) {
+                if (seen.contains(delivery) || nobodys.contains(delivery) || toldAsCancelled(delivery)) {
+                    return true;
+                }
+                retry = retries.get(delivery);
+            }
+            if ((retry != null) && (retry.dueLook() > lookNumber)) {
+                return true;
+            }
+            handedOver = handOverToASlot(job, delivery, retry);
+            return handedOver;
+        } catch (final RejectedExecutionException e) {
+            log.debug("ZenBPM[{}]: the adapter shuts down, so user task {} is not handed over", adapterId, job.key());
+            return false;
+        } finally {
+            if (!handedOver) {
+                running.remove(job.key());
+            }
+        }
+    }
+
+    // false where every slot stayed taken until the look had waited for as long as it may
+    private boolean handOverToASlot(
+        final JobRef job,
+        final Delivery delivery,
+        final Retry retry
+    ) {
+        final var look = lookNumber;
+        final var waitedBefore = waitedSinceTheListing;
+        if (executor.tryExecute(() -> deliver(job, delivery, retry, look, waitedBefore))) {
+            return true;
+        }
+        waitedSinceTheListing = true;
+        final var waitsSince = System.nanoTime();
+        final var handedOver = executor.tryExecute(() -> deliver(job, delivery, retry, look, true), waitLeft);
+        waitLeft = waitLeft.minusNanos(System.nanoTime() - waitsSince);
         if (!handedOver) {
-            running.remove(job.key());
             ranOutOfSlots = true;
-            log.debug(
-                    "ZenBPM[{}]: every handler slot was taken until the look was {} old, so user task {} and the ones behind it wait for the next look, which starts now",
-                    adapterId, longestWaitOfALook, job.key());
+            sayThatTheSlotsAreTaken(job);
         }
         return handedOver;
+    }
+
+    private void sayThatTheSlotsAreTaken(final JobRef job) {
+        log.debug(
+                "ZenBPM[{}]: every handler slot was taken, and the look had waited {} for one in all, so user task {} and the ones behind it wait for the next look",
+                adapterId, longestWaitOfALook, job.key());
+        if (behind) {
+            return;
+        }
+        behind = true;
+        log.info("""
+                ZenBPM[{}]: every handler slot is taken, so the application is told of its user tasks late: a look at \
+                them waited {} for free slots and ended before it had handed all of them over. The next look goes on \
+                at once. Where this happens often, raise {}, or {} where the handlers run on virtual threads; this is \
+                said once until a look hands over everything it lists""", adapterId, longestWaitOfALook,
+                ZenBpmAdapterConfiguration.propertyKey(adapterId, "worker-threads"), ZenBpmAdapterConfiguration
+                        .propertyKey(adapterId, "worker-threads-bound"));
     }
 
     // on a handler thread
@@ -404,16 +474,26 @@ public final class ZenBpmUserTaskPoller {
         final Delivery delivery,
         final Retry retry,
         final long look,
-        final Modules atTheHandOver
+        final boolean waited
     ) {
         try {
-            final var outcome = deliveredTheModule(job, delivery.event(), (retry != null) && retry.warned(),
-                    atTheHandOver.notifiers());
+            final long startsSoFar;
+            synchronized (seen) {
+                startsSoFar = starts;
+            }
+            // after the starts were counted, so a module which starts later than this is counted
+            final var notifiers = List.copyOf(modules.values());
+            // the last module stopped while the job waited for its slot
+            if (notifiers.isEmpty()) {
+                return;
+            }
+            final var outcome = deliveredTheModule(job, delivery.event(), (retry != null) && retry.warned(), waited,
+                    notifiers);
             synchronized (seen) {
                 if (outcome.isEmpty()) {
                     retries.remove(delivery);
                     // a module which started meanwhile may claim it
-                    if (starts == atTheHandOver.startsSoFar()) {
+                    if (starts == startsSoFar) {
                         nobodys.add(delivery);
                     }
                 } else if (outcome.get() == ZenBpmUserTaskNotifier.Outcome.DONE) {
@@ -429,11 +509,12 @@ public final class ZenBpmUserTaskPoller {
         }
     }
 
-    // empty where no workflow module which ran at the hand-over claims the job's process
+    // empty where no workflow module which runs claims the job's process
     private Optional<ZenBpmUserTaskNotifier.Outcome> deliveredTheModule(
         final JobRef job,
         final TaskEvent.Event event,
         final boolean warnedBefore,
+        final boolean waited,
         final List<ZenBpmUserTaskNotifier> notifiers
     ) {
         final Optional<InstanceFacts> facts;
@@ -469,12 +550,46 @@ public final class ZenBpmUserTaskPoller {
                     adapterId, job.key(), job.type(), scopedProcessId);
             return Optional.empty();
         }
+        if (waited && (event == TaskEvent.Event.CREATED)) {
+            final var ended = whatBecameOf(job);
+            if (ended.isPresent()) {
+                return ended;
+            }
+        }
         return Optional.of(polling
                 .get()
                 .module()
                 .deliver(job, event, facts.get(), polling
                         .get()
                         .process(), warnedBefore));
+    }
+
+    // empty where the user task still waits, so its creation is told. The look listed the job and
+    // waited for a slot since then, and a creation told for a user task which is gone would set a
+    // person to work on it
+    private Optional<ZenBpmUserTaskNotifier.Outcome> whatBecameOf(final JobRef job) {
+        final Optional<JobRef> now;
+        try {
+            now = rest.job(job.key());
+        } catch (final RuntimeException e) {
+            log.debug(
+                    "ZenBPM[{}]: user task {} could not be read again after the look waited for a slot; a later look hands it over again: {}",
+                    adapterId, job.key(), e.getMessage());
+            return Optional.of(ZenBpmUserTaskNotifier.Outcome.AGAIN);
+        }
+        final var state = now
+                .map(JobRef::state)
+                .orElse(null);
+        if (state == JobRef.State.ACTIVE) {
+            return Optional.empty();
+        }
+        log.debug(
+                "ZenBPM[{}]: user task {} was active when the look listed it and is {} now, so its creation is not told",
+                adapterId, job.key(), state == null ? "not known to the engine node asked" : state);
+        // neither of the two ends is ever left; everything else may be active again
+        return Optional.of((state == JobRef.State.COMPLETED) || (state == JobRef.State.TERMINATED)
+                ? ZenBpmUserTaskNotifier.Outcome.DONE
+                : ZenBpmUserTaskNotifier.Outcome.AGAIN);
     }
 
     private String idVariableNameOf(final String scopedProcessId) {
@@ -564,7 +679,7 @@ public final class ZenBpmUserTaskPoller {
         try {
             look();
         } finally {
-            // a look which ran out of slots took an interval already, and left jobs behind
+            // a look which ran out of slots waited for an interval already, and left jobs behind
             final var pause = ranOutOfSlots ? Duration.ZERO : interval;
             synchronized (this) {
                 lookRuns = false;
@@ -627,14 +742,12 @@ public final class ZenBpmUserTaskPoller {
     }
 
     /**
-     * The workflow modules which ran when a job was handed over, and how many had started by then.
-     *
-     * @param notifiers Their notifiers
-     * @param startsSoFar The starts of workflow modules counted before
+     * One list of jobs a look reads, and what a job in it is told as.
      */
-    private record Modules(
-        List<ZenBpmUserTaskNotifier> notifiers,
-        long startsSoFar
+    private record Listing(
+        String userTaskType,
+        JobRef.State state,
+        TaskEvent.Event event
     ) {
     }
 

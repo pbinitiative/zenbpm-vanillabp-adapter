@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.AfterEach;
@@ -56,7 +57,7 @@ import io.vanillabp.spi.service.TaskEvent;
  * the workflow module <code>shop</code> claims the process <code>Order</code>
  * (<code>shop__Order</code> at the engine), whose user task <code>Approve</code> has the task
  * definition <code>approve</code> (job type <code>shop__Order__approve</code>). Each look is run by
- * the test, so what it hands over is counted; one test lets the timing threads run them.
+ * the test, so what it hands over is counted; where the timing threads run them, the test says so.
  */
 @ExtendWith(SuppressOutputExtension.class)
 class ZenBpmUserTaskPollerTest {
@@ -322,6 +323,7 @@ class ZenBpmUserTaskPollerTest {
         final var many = new ArrayList<String>();
         for (var key = 1000; key < 1300; ++key) {
             many.add(userTask(key, ROOT));
+            isNow(key, "active");
         }
         listed.put("active/1", page(many.size(), many));
         startsPolling(Duration.ofHours(1));
@@ -466,9 +468,10 @@ class ZenBpmUserTaskPollerTest {
                                 each look lists the active and the terminated jobs of each type, every page of them, so a look \
                                 reads more the more terminated user tasks the engine keeps, until the history-time-to-live \
                                 of their workflows passed, and a cancellation is told only while the engine still lists its \
-                                job. A look starts one interval after the last one ended, so a creation or a cancellation \
-                                reaches the application one interval and the time of a look late, and later where every \
-                                handler slot is taken or the engine does not answer"""),
+                                job. A look starts one interval after the last one ended, or at once where that one had \
+                                waited an interval for free handler slots. So a creation or a cancellation reaches the \
+                                application one interval and the time of a look late, and later where every handler slot \
+                                is taken or the engine does not answer"""),
                 output::getOutOfThisTest);
     }
 
@@ -631,7 +634,7 @@ class ZenBpmUserTaskPollerTest {
         jobs.engine.answers("GET", "/v1/process-instances/400", 404, "{\"code\": \"NOT_FOUND\", \"message\": \"x\"}");
         listsActive(userTask(51, ROOT), userTask(52, 300), userTask(53, 400));
         startsPolling(Duration.ofHours(1));
-        // two slots: the first look hands over 51 and 52, the second 52 and 53
+        // the first look hands over 51, 52 and 53, or leaves 53 to the second one
         looksTwice();
         final var beforeTheInstancesAreKnown = deliveryIds();
         jobs.holds(300, "default", null, "order-2", "\"id\": \"order-2\"");
@@ -791,25 +794,25 @@ class ZenBpmUserTaskPollerTest {
     }
 
     @Test
-    @DisplayName("One look hands over every user task it lists, also where they are more than the handler slots: it waits for the next free one")
+    @DisplayName("One look hands over every user task it lists, also where they are more than the handler slots: it waits for the next free one, for as long as the interval")
     void aLookWaitsForAFreeSlot() {
         jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
-        listsActive(userTask(51, ROOT), userTask(52, ROOT), userTask(53, ROOT), userTask(54, ROOT), userTask(55, ROOT),
-                userTask(56, ROOT), userTask(57, ROOT));
-        jobs.invoker.answers(context -> {
-            // longer than a look needs to hand over the next one
-            LockSupport.parkNanos(Duration
-                    .ofMillis(50)
-                    .toNanos());
-            return WorkflowTaskOutcome.completionPending();
-        });
-        startsPolling(Duration.ofHours(1), Duration.ofSeconds(30));
+        final var keys = List.of(51L, 52L, 53L, 54L, 55L, 56L, 57L);
+        listsActive(keys
+                .stream()
+                .map(key -> userTask(key, ROOT))
+                .toArray(String[]::new));
+        keys.forEach(key -> isNow(key, "active"));
+        notificationsTake(Duration.ofMillis(50));
+        startsPollingAsAnApplicationDoes(Duration.ofSeconds(30));
 
         looks();
 
         assertAll(
-                () -> assertEquals(List.of("51-created", "52-created", "53-created", "54-created", "55-created",
-                        "56-created", "57-created"),
+                () -> assertEquals(keys
+                        .stream()
+                        .map("%d-created"::formatted)
+                        .toList(),
                         deliveryIds()
                                 .stream()
                                 .sorted()
@@ -818,27 +821,168 @@ class ZenBpmUserTaskPollerTest {
     }
 
     @Test
-    @DisplayName("A look which ended because every handler slot stayed taken is followed by the next one at once, not one interval later, so what it left behind does not wait for longer than the slots are taken")
-    void aLookWhichRanOutOfSlotsIsFollowedAtOnce() {
+    @DisplayName("All the waits of one look together last no longer than it may wait, so a look which lists far more user tasks than the slots can run ends and leaves the rest to the next one")
+    void theWaitsOfALookAreCountedTogether() {
+        jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
+        final var userTasks = new ArrayList<String>();
+        for (var key = 1000L; key < 1060; ++key) {
+            userTasks.add(userTask(key, ROOT));
+            isNow(key, "active");
+        }
+        listed.put("active/1", page(userTasks.size(), userTasks));
+        notificationsTake(Duration.ofMillis(100));
+        startsPolling(Duration.ofHours(1), Duration.ofMillis(300));
+
+        looks();
+
+        assertAll(
+                () -> assertTrue(deliveryIds().size() < userTasks.size(), () -> deliveryIds().toString()),
+                () -> assertEquals(List.of("active/1"), listings()));
+    }
+
+    @Test
+    @DisplayName("A look which ended because every handler slot stayed taken is followed by the next one at once, which is said once, and a look which handed over everything is followed one interval later")
+    void aLookWhichRanOutOfSlotsIsFollowedAtOnce(final CapturedOutput output) {
         jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
         listsActive(userTask(51, ROOT), userTask(52, ROOT), userTask(53, ROOT));
+        isNow(53, "active");
         final var release = new CountDownLatch(1);
-        jobs.invoker.answers(context -> {
-            await(release);
-            return WorkflowTaskOutcome.completionPending();
-        });
+        notificationsWaitFor(release);
         final var interval = Duration.ofSeconds(3);
         startsPolling(interval, Duration.ofMillis(50));
         JobRunning.await(() -> !listings().isEmpty(), "the first look");
         final var firstLookAt = System.nanoTime();
 
-        JobRunning.await(() -> listings().size() >= 4, "further looks");
-        final var fourLooksTook = Duration.ofNanos(System.nanoTime() - firstLookAt);
+        JobRunning.await(() -> listings().size() >= 6, "further looks");
+        final var theLooksTook = Duration.ofNanos(System.nanoTime() - firstLookAt);
         release.countDown();
         JobRunning.await(() -> deliveryIds().size() == 3, "the user task left behind to be told");
+        // the look which told it reaches its end
+        LockSupport.parkNanos(Duration
+                .ofMillis(300)
+                .toNanos());
+        final var listedByThen = listings().size();
+        LockSupport.parkNanos(Duration
+                .ofSeconds(1)
+                .toNanos());
+        final var listedAfterwards = listings().size() - listedByThen;
         poller.unregister("shop");
 
-        assertTrue(fourLooksTook.compareTo(interval) < 0, fourLooksTook::toString);
+        assertAll(
+                () -> assertTrue(theLooksTook.compareTo(interval) < 0, theLooksTook::toString),
+                // one further look at most, however slow the machine is, and not one after the other
+                () -> assertTrue(listedAfterwards <= 2, () -> "%d further listings".formatted(listedAfterwards)),
+                () -> assertEquals(2, output
+                        .getOutOfThisTest()
+                        .split("every handler slot is taken, so the application is told of its user tasks late",
+                                -1).length,
+                        output::getOutOfThisTest));
+    }
+
+    @Test
+    @DisplayName("A look waits for a slot no longer than one interval, so the looks go on while every handler slot stays taken")
+    void aLookWaitsNoLongerThanTheInterval() {
+        jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
+        listsActive(userTask(51, ROOT), userTask(52, ROOT), userTask(53, ROOT));
+        final var release = new CountDownLatch(1);
+        notificationsWaitFor(release);
+        startsPollingAsAnApplicationDoes(Duration.ofMillis(100));
+
+        JobRunning.await(() -> listings().size() >= 6, "further looks");
+
+        poller.unregister("shop");
+        release.countDown();
+        jobs.awaitFreeSlots();
+    }
+
+    @Test
+    @DisplayName("After a wait for a slot a user task is read again before its creation is told: one which is gone meanwhile is not told as created, and one which cannot be read waits for a later look")
+    void aUserTaskWhichWentWhileTheLookWaitedIsNotToldAsCreated() throws InterruptedException {
+        jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
+        listsActive(userTask(51, ROOT), userTask(52, ROOT), userTask(53, ROOT), userTask(54, ROOT), userTask(55, ROOT),
+                userTask(56, ROOT), userTask(57, ROOT));
+        final var release = new CountDownLatch(1);
+        notificationsWaitFor(release);
+        startsPolling(Duration.ofHours(1), Duration.ofSeconds(30));
+        final var look = aLookWhichWaitsForASlot();
+
+        isNow(53, "completed");
+        isNow(54, "terminated");
+        isNow(55, "active");
+        jobs.engine.answers("GET", "/v1/jobs/56", 503, "{\"code\": \"UNAVAILABLE\", \"message\": \"x\"}");
+        jobs.engine.answers("GET", "/v1/jobs/57", 404, "{\"code\": \"NOT_FOUND\", \"message\": \"x\"}");
+        release.countDown();
+        assertTrue(look.join(Duration.ofSeconds(10)));
+        jobs.awaitFreeSlots();
+        final var toldByTheFirstLook = deliveryIds()
+                .stream()
+                .sorted()
+                .toList();
+        listsActive(userTask(51, ROOT), userTask(52, ROOT), userTask(55, ROOT), userTask(56, ROOT));
+        isNow(56, "active");
+        listsTerminated(terminated(54, ROOT));
+        looks();
+
+        assertAll(
+                () -> assertEquals(List.of("51-created", "52-created", "55-created"), toldByTheFirstLook),
+                () -> assertEquals(List.of("51-created", "52-created", "54", "55-created", "56-created"), deliveryIds()
+                        .stream()
+                        .sorted()
+                        .toList()),
+                // handed over at once, so the listing was as good as a second read
+                () -> assertTrue(jobs.engine
+                        .requests()
+                        .stream()
+                        .noneMatch(request -> "/v1/jobs/51".equals(request.path()))));
+    }
+
+    @Test
+    @DisplayName("The last module stops while a look waits for a slot: the look ends, tells nothing and reads no instance any more")
+    void aLookWhichWaitsForASlotEndsWithTheLastModule() throws InterruptedException {
+        jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
+        listsActive(userTask(51, ROOT), userTask(52, ROOT), userTask(53, 300), userTask(54, 400));
+        final var release = new CountDownLatch(1);
+        notificationsWaitFor(release);
+        startsPolling(Duration.ofHours(1), Duration.ofSeconds(30));
+        final var look = aLookWhichWaitsForASlot();
+
+        poller.unregister("shop");
+        release.countDown();
+        assertTrue(look.join(Duration.ofSeconds(10)));
+        jobs.awaitFreeSlots();
+
+        assertAll(
+                () -> assertEquals(List.of("51-created", "52-created"), deliveryIds()
+                        .stream()
+                        .sorted()
+                        .toList()),
+                () -> assertTrue(jobs.engine
+                        .requests()
+                        .stream()
+                        .noneMatch(request -> request
+                                .path()
+                                .matches("/v1/process-instances/[34]00"))),
+                () -> assertEquals(List.of("active/1"), listings()));
+    }
+
+    @Test
+    @DisplayName("A look after one which ran out of slots begins with the list behind it, so the cancellations do not wait until every creation is told")
+    void theListBehindTheOneALookEndedInComesFirst() {
+        jobs.holds(ROOT, "default", null, "order-1", "\"id\": \"order-1\"");
+        listsActive(userTask(51, ROOT), userTask(52, ROOT), userTask(53, ROOT));
+        listsTerminated(terminated(54, ROOT));
+        final var release = new CountDownLatch(1);
+        notificationsWaitFor(release);
+        startsPolling(Duration.ofHours(1), Duration.ZERO);
+        poller.look();
+        release.countDown();
+        jobs.awaitFreeSlots();
+
+        looks();
+        looks();
+
+        assertEquals(List.of("active/1", "terminated/1", "active/1", "active/1", "terminated/1"), listings());
+        assertTrue(deliveryIds().contains("54"), () -> deliveryIds().toString());
     }
 
     @Test
@@ -1071,10 +1215,21 @@ class ZenBpmUserTaskPollerTest {
         startsPolling(interval, SHORT_WAIT);
     }
 
+    // a look waits for a slot as long as it does in an application
+    private void startsPollingAsAnApplicationDoes(final Duration interval) {
+        startsPolling(() -> new ZenBpmUserTaskPoller("orders", jobs.factory.rest(), jobs.factory
+                .executor(), jobs.factory.instances(), interval, jobs.metrics));
+    }
+
     private void startsPolling(
         final Duration interval,
         final Duration longestWaitOfALook
     ) {
+        startsPolling(() -> new ZenBpmUserTaskPoller("orders", jobs.factory.rest(), jobs.factory
+                .executor(), jobs.factory.instances(), interval, longestWaitOfALook, jobs.metrics));
+    }
+
+    private void startsPolling(final Supplier<ZenBpmUserTaskPoller> started) {
         jobs.invoker.servesUserTasks("approve");
         if (handler == null) {
             final var context = new ZenBpmProcessingContext("shop");
@@ -1085,9 +1240,41 @@ class ZenBpmUserTaskPollerTest {
             handler = new ZenBpmJobHandler("orders", jobs.factory, collaborators, context, ZenBpmRetryBackoffResolver.NONE, jobs.metrics);
             notifier = new ZenBpmUserTaskNotifier("orders", jobs.factory, collaborators, context, handler);
         }
-        poller = new ZenBpmUserTaskPoller("orders", jobs.factory.rest(), jobs.factory.executor(), jobs.factory
-                .instances(), interval, longestWaitOfALook, jobs.metrics);
+        poller = started.get();
         poller.register(notifier);
+    }
+
+    // both slots run the notification of a listed user task, and the look waits for one of them
+    private Thread aLookWhichWaitsForASlot() {
+        final var look = Thread
+                .ofVirtual()
+                .start(poller::look);
+        JobRunning.await(() -> (jobs.invoker
+                .invocations()
+                .size() == 2) && (look.getState() == Thread.State.TIMED_WAITING), "the look to wait for a slot");
+        return look;
+    }
+
+    private void notificationsWaitFor(final CountDownLatch release) {
+        jobs.invoker.answers(context -> {
+            await(release);
+            return WorkflowTaskOutcome.completionPending();
+        });
+    }
+
+    private void notificationsTake(final Duration time) {
+        jobs.invoker.answers(context -> {
+            LockSupport.parkNanos(time.toNanos());
+            return WorkflowTaskOutcome.completionPending();
+        });
+    }
+
+    // what the engine says of one user task which is read by its key
+    private void isNow(
+        final long key,
+        final String state
+    ) {
+        jobs.engine.answers("GET", "/v1/jobs/%d".formatted(key), 200, job(key, ROOT, "USER_TASK", state));
     }
 
     // the workflow module 'billing', whose process 'Invoice' has a user task of the type of 'shop',
