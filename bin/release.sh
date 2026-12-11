@@ -133,7 +133,7 @@ approval() {
   open_to="every branch and tag"
   if [ "$restricted" = "true" ]; then
     open_to="$(ask_github "repos/$repository/environments/release/deployment-branch-policies?per_page=100" \
-      '[.branch_policies[] | .type + " " + .name] | sort | join(", ")')" ||
+      '([.branch_policies[] | .type + " " + .name] | sort | join(", ")) + (if .total_count > (.branch_policies | length) then " and more" else "" end)')" ||
       refuse "GitHub did not say what the environment 'release' is open to; the log holds its answer. Nothing is wrong with the tag: run the job again."
   fi
   if [ "$reviewers" = 0 ]; then

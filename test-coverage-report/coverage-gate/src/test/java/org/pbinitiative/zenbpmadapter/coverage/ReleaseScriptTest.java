@@ -164,6 +164,7 @@ class ReleaseScriptTest {
             "1 false false | tag v* | It is open to: every branch and tag.", //
             "1 false true | branch main, tag v* | It is open to: branch main, tag v*.", //
             "1 false true | tag * | It is open to: tag *.", //
+            "1 false true | tag v* and more | It is open to: tag v* and more.", //
             "1 false true | none | It is open to: nothing."
     })
     @DisplayName("An environment which lets a release through without an approval, or is open to more than the tags v*, is refused")
