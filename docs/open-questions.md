@@ -264,6 +264,10 @@ place for such an answer: its `LICENSING.md` lists files under another licence t
 (the rqlite files under MIT). Listing `openapi/api.yaml` and `pkg/zenclient/proto/zenbpm.proto`
 there, under MIT or Apache 2.0, would settle it for the copies and for the code generated from them.
 
+**Closed 2026-12-11:** the copies and the code generated from them are MIT, as in the engine's Java
+client (decision 76 in the repository's `DECISIONS.md`). Listing the two files in the engine's
+`LICENSING.md` is still recommended, so that both repositories say the same.
+
 ### 14. New adapter keys
 
 `shared-engine`, `message-start-lookup`, `message-start-lookup-max-instances`,
@@ -319,3 +323,6 @@ the signing process exist at pbinitiative. **Recommendation:** snapshots to `pbi
 Packages from `main` (S1.3.2), releases to Maven Central from a tag (S12.4.1), GitHub Packages as the
 fallback if Central is not wanted for this artifact. Consumers of the blueprints profile (S12.2.1)
 need Central or a token, which is one more reason for Central.
+
+**Closed 2026-12-11:** releases go to Maven Central from a tag, snapshots stay on GitHub Packages
+(decision 75 in the repository's `DECISIONS.md`).

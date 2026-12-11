@@ -55,7 +55,7 @@ class ReleaseWorkflowTest {
 
     /** What a change of starts the dry run in its pull request: the workflow and what it runs. */
     private static final List<String> STARTING_PATHS = List.of(".github/workflows/release.yaml",
-            ".github/workflows/settings.xml", SCRIPT, "bin/published-artifacts.sh");
+            SCRIPT, "bin/published-artifacts.sh");
 
     /** A refusal stops a release, which a pushed tag is, and lets a dry run go on. */
     private static final String ONLY_A_RELEASE_STOPS = "${{ github.event_name != 'push' }}";
@@ -66,7 +66,7 @@ class ReleaseWorkflowTest {
 
     /** What publishes a release: an upload of the staged files, a GitHub release, a deploy of a version. */
     private static final Pattern PUBLISHING = Pattern.compile(
-            "bin/release\\.sh upload|gh release|deploy:deploy-file|-Drevision|altDeploymentRepository");
+            "bin/release\\.sh upload|gh release|central\\.sonatype\\.com|deploy:deploy-file|-Drevision|altDeploymentRepository");
 
     /**
      * A Maven call, by <code>mvn</code> or a wrapper, on any line of a run and after any other
@@ -123,18 +123,46 @@ class ReleaseWorkflowTest {
                 }
             }
         }
-        assertEquals(Set.of("job 'publish', step 'Upload the artifacts to GitHub Packages'",
+        assertEquals(Set.of("job 'publish', step 'Upload the bundle to Maven Central'",
                 "job 'publish', step 'Create the GitHub release'"), publishing, """
                         Only the job 'publish' uploads the staged release and creates the GitHub release.""");
-        final var upload = steps("publish")
-                .stream()
-                .map(step -> String.valueOf(step.get("run")))
-                .filter(run -> run.startsWith("%s upload ".formatted(SCRIPT)))
-                .toList();
-        assertEquals(List.of(
-                "%s upload \"$RUNNER_TEMP/release\" https://maven.pkg.github.com/pbinitiative/zenbpm-vanillabp-adapter"
+        assertEquals(
+                List.of("%s bundle \"$RUNNER_TEMP/release\"".formatted(SCRIPT), "%s upload \"$RUNNER_TEMP/release\""
                         .formatted(SCRIPT)),
-                upload, "'publish' uploads what 'build' staged to this repository's GitHub Packages.");
+                steps("publish")
+                        .stream()
+                        .map(step -> String.valueOf(step.get("run")))
+                        .filter(run -> run.startsWith(SCRIPT))
+                        .toList(),
+                "'publish' signs and uploads what 'build' staged, and runs nothing else of the script.");
+    }
+
+    @Test
+    @DisplayName("The job publish waits for the environment 'release', runs no Maven, and gives up later than the upload does")
+    void thePublishJobIsGuarded() throws IOException {
+        final var publish = jobs().get("publish");
+        assertEquals("release", publish.get("environment"), """
+                The environment 'release' holds the signing key and the token of Maven Central, and its \
+                reviewer approves a release before the job 'publish' starts.""");
+        final var runningMaven = steps("publish")
+                .stream()
+                .filter(step -> Pattern
+                        .compile("\\bmvnw?\\b|setup-java")
+                        .matcher("%s %s".formatted(step.get("run"), step.get("uses")))
+                        .find())
+                .map(step -> String.valueOf(step.get("name")))
+                .toList();
+        assertEquals(List.of(), runningMaven,
+                "No Maven and so no plugin and no dependency may run where the signing key is.");
+
+        final var waiting = Pattern
+                .compile("look < (\\d+); .*?CENTRAL_PAUSE:-(\\d+)", Pattern.DOTALL)
+                .matcher(Files.readString(ROOT.resolve(SCRIPT)));
+        assertTrue(waiting.find(), "bin/release.sh says how long 'upload' waits for Maven Central");
+        final var minutes = (Integer.parseInt(waiting.group(1)) * Integer.parseInt(waiting.group(2))) / 60;
+        assertTrue(minutes < (Integer) publish.get("timeout-minutes"), () -> """
+                'upload' waits up to %d minutes for Maven Central and then says how to go on, which the limit \
+                of the job 'publish' must not cut off.""".formatted(minutes));
     }
 
     @Test
@@ -147,17 +175,19 @@ class ReleaseWorkflowTest {
                         .strip())
                 .toList();
         final var version = indexOf(runs, "%s version \"$TAG\"".formatted(SCRIPT));
+        final var source = indexOf(runs, "%s source \"$VERSION\"".formatted(SCRIPT));
         final var engine = indexOf(runs, "%s engine".formatted(SCRIPT));
         final var notes = indexOf(runs, "%s notes \"v$VERSION\" \"$RUNNER_TEMP/release/notes.md\"".formatted(SCRIPT));
         final var stage = indexOf(runs, "%s stage \"$VERSION\" \"$RUNNER_TEMP/release\"".formatted(SCRIPT));
         final var dependencies = indexOf(runs, "%s dependencies \"$RUNNER_TEMP/release\"".formatted(SCRIPT));
         final var rehearse = indexOf(runs, "%s rehearse \"$RUNNER_TEMP/release\"".formatted(SCRIPT));
         assertTrue(
-                (version < engine) && (engine < stage) && (notes < stage) && (stage < dependencies) && (stage < rehearse),
+                (version < source) && (source < stage) && (version < engine) && (engine < stage) && (notes < stage) && (stage < dependencies) && (stage < rehearse),
                 () -> """
-                        'build' reads the version, refuses an engine which is no release and reads the notes \
-                        before it builds and stages the release, and refuses a snapshot and rehearses the \
-                        upload after, but runs %s.""".formatted(runs));
+                        'build' reads the version, refuses another version than the documents', a commit which \
+                        is not on main and an engine which is no release, and reads the notes, before it \
+                        builds and stages the release, and refuses a snapshot and rehearses the bundle after, \
+                        but runs %s.""".formatted(runs));
 
         final var mayFail = new LinkedHashMap<String, Object>();
         final var hiding = new ArrayList<String>();
@@ -171,9 +201,10 @@ class ReleaseWorkflowTest {
                 hiding.add(String.valueOf(step.get("name")));
             }
         }
-        assertEquals(Map.of("engine", ONLY_A_RELEASE_STOPS, "notes", ONLY_A_RELEASE_STOPS, "dependencies",
+        assertEquals(Map.of("source", ONLY_A_RELEASE_STOPS, "engine", ONLY_A_RELEASE_STOPS, "notes",
+                ONLY_A_RELEASE_STOPS, "dependencies",
                 ONLY_A_RELEASE_STOPS), mayFail, """
-                        Only the three refusals may fail without failing 'build', and only in a dry run: a \
+                        Only the four refusals may fail without failing 'build', and only in a dry run: a \
                         pushed tag stops at each of them.""");
         assertEquals(List.of(), hiding, "These steps of 'build' let a failure pass with '||'.");
         assertTrue(steps("publish")
@@ -227,6 +258,12 @@ class ReleaseWorkflowTest {
                 .endsWith("-SNAPSHOT"), """
                         The root POM's revision has to be a snapshot: publish-snapshots.yaml deploys it as it \
                         stands, so a release version there would be published by every push to main.""");
+        assertFalse(Pattern
+                .compile("<distributionManagement>.*?<repository>.*?</distributionManagement>", Pattern.DOTALL)
+                .matcher(Files.readString(ROOT.resolve("pom.xml")))
+                .find(), """
+                        The root POM names a repository for releases, so 'mvn deploy' could publish a release \
+                        past release.yaml.""");
     }
 
     @ParameterizedTest

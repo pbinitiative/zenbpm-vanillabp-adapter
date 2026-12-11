@@ -1,16 +1,17 @@
 name: Release
 # The only way a version of this adapter is released. A pushed tag v<major>.<minor>.<patch> builds
 # that version from the tag with every test and the coverage gate, and refuses before uploading
-# anything: an engine pin which is no engine release, a tag which carries no notes, and a POM which
-# names a snapshot. Only then does the job 'publish' upload the artifacts the build staged to this
-# repository's GitHub Packages and create the GitHub release with the tag's message as its notes.
-# See decision 65 in the repository's DECISIONS.md for the release, and see decision 66 in the
-# repository's DECISIONS.md for the engine it names.
+# anything: a version the documents do not name, a commit which is not on main, an engine pin which
+# is no engine release, a tag which carries no notes, and a POM which names a snapshot. Only then,
+# and only once a reviewer of the environment 'release' approved it, does the job 'publish' sign the
+# files the build staged, upload them to Maven Central and create the GitHub release with the tag's
+# message as its notes. See decision 75 in the repository's DECISIONS.md for the release, and see
+# decision 66 in the repository's DECISIONS.md for the engine it names.
 #
 # Every other run is a dry run which publishes nothing: it runs every step of the job 'build' up
 # to the upload, with the version of a tag it is given or the one the root POM's revision leads
-# to, writes each refusal into the run's summary instead of stopping, and uploads the staged files
-# into a local directory only. The README's section 'Releasing' describes the workflow, and
+# to, writes each refusal into the run's summary instead of stopping, and signs and packs the staged
+# files with a throw-away key only. The README's section 'Releasing' describes the workflow, and
 # ReleaseWorkflowTest in test-coverage-report/coverage-gate holds it to what the README says.
 "on":
   push:
@@ -29,7 +30,6 @@ name: Release
   pull_request:
     paths:
       - .github/workflows/release.yaml
-      - .github/workflows/settings.xml
       - bin/release.sh
       - bin/published-artifacts.sh
 permissions:
@@ -62,9 +62,17 @@ jobs:
         run: |
           version="$(bin/release.sh version "$TAG")"
           echo "version=$version" >>"$GITHUB_OUTPUT"
-      # The three refusals below stop a release before anything is built or uploaded. A dry run
-      # writes them into the summary and goes on, so it shows what a release of this commit would
-      # meet and still tests everything after them.
+      # The refusals below stop a release before anything is built or uploaded. A dry run writes them
+      # into the summary and goes on, so it shows what a release of this commit would meet and still
+      # tests everything after them. A dry run of a pull request always meets the first one, because
+      # its commit is not on main yet.
+      - name: Refuse a version the documents do not name and a commit which is not on main
+        id: source
+        continue-on-error: ${{ github.event_name != 'push' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bin/release.sh source "$VERSION"
       - name: Refuse an engine pin which is no engine release
         id: engine
         continue-on-error: ${{ github.event_name != 'push' }}
@@ -99,7 +107,7 @@ jobs:
         id: dependencies
         continue-on-error: ${{ github.event_name != 'push' }}
         run: bin/release.sh dependencies "$RUNNER_TEMP/release"
-      - name: Rehearse the upload into a local repository
+      - name: Rehearse the bundle for Maven Central with a throw-away key
         run: bin/release.sh rehearse "$RUNNER_TEMP/release"
       # what the job 'publish' uploads; a dry run hands it over as well, so the handover is tested
       - name: Hand the staged release to the job publish
@@ -127,6 +135,7 @@ jobs:
           RESULT: ${{ job.status }}
           EVENT: ${{ github.event_name }}
           VERSION: ${{ steps.version.outputs.version }}
+          SOURCE: ${{ steps.source.outcome }}
           ENGINE: ${{ steps.engine.outcome }}
           NOTES: ${{ steps.notes.outcome }}
           DEPENDENCIES: ${{ steps.dependencies.outcome }}
@@ -140,6 +149,7 @@ jobs:
           {
             echo "$kind of \`${VERSION:-no version}\` ended with \`$RESULT\`."
             echo
+            echo "- the documents name the version and the commit is on \`main\`: \`${SOURCE:-not checked}\`"
             echo "- the engine pin is an engine release: \`${ENGINE:-not checked}\`"
             echo "- the tag carries the release's notes: \`${NOTES:-not checked}\`"
             echo "- no POM of the release names a snapshot: \`${DEPENDENCIES:-not checked}\`"
@@ -151,7 +161,7 @@ jobs:
               echo
             fi
             if [ -d "$RUNNER_TEMP/release/repository" ]; then
-              echo "The files it uploads:"
+              echo "The files it uploads, each with its signature and its checksums:"
               echo
               find "$RUNNER_TEMP/release/repository" -type f ! -name 'maven-metadata*' \
                 ! -name '*.md5' ! -name '*.sha1' -printf '%f\n' | sort |
@@ -159,37 +169,40 @@ jobs:
             fi
           } >>"$GITHUB_STEP_SUMMARY"
 
-  # The only job which writes, and only for a pushed tag: it uploads exactly what the job 'build'
-  # staged and tested, and creates the GitHub release. It runs no build and no plugin of the build
-  # but the deploy plugin.
+  # The only job which writes, and only for a pushed tag: it signs and uploads exactly what the job
+  # 'build' staged and tested, and creates the GitHub release. It runs no build and no Maven, so no
+  # plugin and no dependency ever runs where the signing key is. The environment 'release' holds the
+  # key and the token of Maven Central, and waits for a reviewer before the job gets them. What
+  # Maven Central published cannot be changed or taken back, so this approval is the last moment to
+  # stop a release.
   publish:
     needs: build
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Maven Central took 11 to 31 minutes for the engine's Java client; 'upload' gives up after 50
+    timeout-minutes: 60
+    environment: release
     permissions:
       # creates the GitHub release
       contents: write
-      # uploads the artifacts
-      packages: write
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v6
-        with:
-          java-version: 25.0.4+101.0.LTS
-          distribution: temurin
-          settings-path: ${{ runner.temp }}/setup-java
       - uses: actions/download-artifact@v8
         with:
           name: release
           path: ${{ runner.temp }}/release
-      # with the workflow's token, server 'github' of .github/workflows/settings.xml
-      - name: Upload the artifacts to GitHub Packages
+      - name: Sign the staged files and pack them for Maven Central
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bin/release.sh upload "$RUNNER_TEMP/release" https://maven.pkg.github.com/pbinitiative/zenbpm-vanillabp-adapter
+          MAVEN_GPG_PRIVATE_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+        run: bin/release.sh bundle "$RUNNER_TEMP/release"
+      - name: Upload the bundle to Maven Central
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_TOKEN: ${{ secrets.MAVEN_CENTRAL_TOKEN }}
+        run: bin/release.sh upload "$RUNNER_TEMP/release"
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -201,4 +214,4 @@ jobs:
           RESULT: ${{ job.status }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          echo "Publish: the upload of \`$VERSION\` to GitHub Packages and the GitHub release \`$GITHUB_REF_NAME\` ended with \`$RESULT\`." >>"$GITHUB_STEP_SUMMARY"
+          echo "Publish: the upload of \`$VERSION\` to Maven Central and the GitHub release \`$GITHUB_REF_NAME\` ended with \`$RESULT\`." >>"$GITHUB_STEP_SUMMARY"

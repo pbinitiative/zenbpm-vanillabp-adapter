@@ -37,19 +37,11 @@ first. This wiki only adds what a user of THIS adapter has to know:
 
 ## Getting started
 
-Nothing is released yet. The snapshots of `main` are published as `2.0.0-SNAPSHOT` to the GitHub
-Packages of the adapter's repository, which asks for a token even to read: the README's section
+The adapter is on Maven Central, so Maven and Gradle find it without another repository or a login.
+It needs Java 21 or newer. What has changed since the last release is published as a snapshot, which
+asks for a token: the README's section
 [Using the snapshots](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#using-the-snapshots)
-says how to add it to your Maven settings. The adapter needs Java 21 or newer.
-
-A release will be published to the same GitHub Packages by the repository's release workflow, from
-a tag, and by nothing else (`ReleaseWorkflowTest#onlyThePublishJobOfAPushedTagPublishes`). It
-refuses to release while the adapter is tested against an engine which is no engine release
-(`ReleaseScriptTest#aPinOnTheEnginesMainIsRefused`), or while it depends on a snapshot
-(`ReleaseScriptTest#aSnapshotIsRefused`). The first release is the maintainers'
-step; the README's section
-[Releasing](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#releasing)
-says what it needs.
+says how to read it.
 
 ### Spring Boot
 
@@ -60,7 +52,7 @@ integration with it (`DocumentationTest#theSpringBootDependencyBringsThePlatform
 <dependency>
   <groupId>org.pbinitiative.zenbpm</groupId>
   <artifactId>zenbpm-vanillabp-adapter-spring-boot</artifactId>
-  <version>2.0.0-SNAPSHOT</version>
+  <version>2.0.0</version>
 </dependency>
 ```
 
@@ -79,7 +71,7 @@ the module which builds the application
 <dependency>
   <groupId>org.pbinitiative.zenbpm</groupId>
   <artifactId>zenbpm-vanillabp-adapter-quarkus</artifactId>
-  <version>2.0.0-SNAPSHOT</version>
+  <version>2.0.0</version>
 </dependency>
 ```
 

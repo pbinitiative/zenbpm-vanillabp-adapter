@@ -29,13 +29,14 @@
        Boot registration and the Quarkus producers and build steps among them; each says so in
        its header), so MIT alone is not the whole truth: the <comments> above names the rest. How
        the published POMs should say "MIT and Apache 2.0" is open with the maintainers; the
-       jars already carry both licence texts and the NOTICE, see <resources> below. The core jar
-       also ships the gRPC classes generated from a copy of the engine's proto, and under which
-       licence those travel is still open, see NOTICE. -->
+       jars already carry both licence texts and the NOTICE, see <resources> below. The gRPC
+       classes the core jar ships, generated from a copy of the engine's proto, are MIT, see
+       decision 76 in the repository's DECISIONS.md. -->
 
   <developers>
     <developer>
       <id>pbinitiative</id>
+      <name>Process Builders Initiative</name>
       <organization>Process Builders Initiative</organization>
       <organizationUrl>https://github.com/pbinitiative</organizationUrl>
     </developer>
@@ -61,19 +62,15 @@
     <url>https://github.com/pbinitiative/zenbpm-vanillabp-adapter/tree/main</url>
   </scm>
 
-  <!-- Where the snapshots of main and the releases go: this repository's GitHub Packages
-       registry, written with the workflow's own token (server 'github' in
-       .github/workflows/settings.xml, the only thing that file holds). The snapshots are
-       deployed by .github/workflows/publish-snapshots.yaml; a release is uploaded by
-       .github/workflows/release.yaml only, from a pushed tag, see decision 65 in the repository's
-       DECISIONS.md. The flatten plugin takes both out of the published POM, because where we
-       deploy is nothing a consumer can act on. -->
+  <!-- Where the snapshots of main go: this repository's GitHub Packages registry, written with
+       the workflow's own token (server 'github' in .github/workflows/settings.xml, the only thing
+       that file holds) by .github/workflows/publish-snapshots.yaml. There is no <repository> for
+       releases on purpose: a release goes to Maven Central, and only
+       .github/workflows/release.yaml puts it there, from a pushed tag, see decision 75 in the
+       repository's DECISIONS.md. So 'mvn deploy' of a release version fails instead of publishing
+       it somewhere else. The flatten plugin takes this section out of the published POM, because
+       where we deploy is nothing a consumer can act on. -->
   <distributionManagement>
-    <repository>
-      <id>github</id>
-      <name>GitHub Packages</name>
-      <url>https://maven.pkg.github.com/pbinitiative/zenbpm-vanillabp-adapter</url>
-    </repository>
     <snapshotRepository>
       <id>github</id>
       <name>GitHub Packages</name>
@@ -86,9 +83,14 @@
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     <version.java>21</version.java>
     <!-- The version of every artifact, resolved into the published POMs by the flatten
-         plugin. A plain 'mvn install' builds 2.0.0-SNAPSHOT; a release sets -Drevision from its
+         plugin. A plain 'mvn install' builds this snapshot; a release sets -Drevision from its
          tag (bin/release.sh). -->
     <revision>2.0.0-SNAPSHOT</revision>
+    <!-- The release the README and the wiki's page Home tell an application to take, which
+         DocumentationTest holds them to. 'bin/release.sh source' refuses to release any other
+         version, so the documents of a release name that release, see decision 75 in the
+         repository's DECISIONS.md. -->
+    <released.version>2.0.0</released.version>
     <!-- where the build breaks, in PERCENT of covered instructions per platform, enforced
          by test-coverage-report/coverage-gate. The gate stands at 85, the same number in
          every VanillaBP adapter, because a threshold marks the point where somebody has to
@@ -329,9 +331,10 @@
           </configuration>
           <executions>
             <execution>
-              <id>check-javadoc</id>
+              <!-- checks the javadoc and attaches it as a jar, which Maven Central asks for -->
+              <id>attach-javadoc</id>
               <goals>
-                <goal>javadoc-no-fork</goal>
+                <goal>jar</goal>
               </goals>
               <!-- after the tests, so a javadoc error does not hide a test result -->
               <phase>package</phase>
@@ -344,6 +347,36 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-javadoc-plugin</artifactId>
+      </plugin>
+      <!-- The javadoc jar holds what the javadoc tool wrote and no resource of the module, so the
+           licence texts and the NOTICE are put beside it: the comments of adapted code travel in
+           it too. PublishedJarsTest in the coverage gate checks it like every other jar. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <version>3.3.1</version>
+        <executions>
+          <execution>
+            <id>licences-of-the-javadoc-jar</id>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <phase>prepare-package</phase>
+            <configuration>
+              <outputDirectory>${project.build.directory}/reports/apidocs/META-INF</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>${maven.multiModuleProjectDirectory}</directory>
+                  <includes>
+                    <include>LICENSE</include>
+                    <include>LICENSE-APACHE-2.0</include>
+                    <include>NOTICE</include>
+                  </includes>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
       <!-- the sources jar every build attaches, so an IDE shows the source of a snapshot
            rather than decompiled code -->

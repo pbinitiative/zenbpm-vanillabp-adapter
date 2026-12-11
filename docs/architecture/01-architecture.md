@@ -62,7 +62,7 @@ zenbpm-vanillabp-adapter/
                                     coverage reports to GitHub Pages)
                                   nightly.yaml (E11: pinned engine, the engine's newest main build ':dev',
                                     native image; one summary line per job, writes nothing)
-                                  release.yaml (E12: tag -> release build, publication, wiki version table)
+                                  release.yaml (E12: tag -> release build, Maven Central, GitHub release)
                                   settings.xml with the server publish-snapshots.yaml deploys to
   renovate.json                   own configuration (config:recommended); the engine image and pin move together
   NOTICE, LICENSE-APACHE-2.0      attribution of the code adapted from the Apache-2.0 VanillaBP adapters

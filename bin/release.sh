@@ -4,29 +4,39 @@
 # SPDX-License-Identifier: MIT
 #
 # The steps of .github/workflows/release.yaml, one per command, so that a dry run, a person and the
-# tests run exactly what a release runs. See decision 65 in the repository's DECISIONS.md for the
+# tests run exactly what a release runs. See decision 75 in the repository's DECISIONS.md for the
 # release, and see decision 66 in the repository's DECISIONS.md for the engine it names.
 #
 #   bin/release.sh version [<tag>]          prints the version a tag releases, v2.0.0 -> 2.0.0;
 #                                           without a tag the one the root POM's revision leads to
+#   bin/release.sh source <version>         refuses a version the documents do not name as the
+#                                           released one, and a commit which is not on main
 #   bin/release.sh engine                   refuses an engine pin which is no engine release
 #   bin/release.sh notes <tag> <file>       writes the message of the annotated tag on GitHub
 #   bin/release.sh stage <version> <dir>    builds, tests and deploys that version into <dir>/repository
 #                                           and checks that exactly the published files arrived
 #   bin/release.sh dependencies <dir>       refuses a staged POM which names a snapshot
-#   bin/release.sh rehearse <dir>           uploads the staged files into a local repository and
-#                                           compares what arrived with what was staged
-#   bin/release.sh upload <dir> <url>       uploads the staged files to the Maven repository at <url>
+#   bin/release.sh bundle <dir>             signs the staged files and packs them with their checksums
+#                                           into <dir>/bundle.zip, the form Maven Central asks for
+#   bin/release.sh rehearse <dir>           bundles with a throw-away key, compares the bundle with
+#                                           what was staged, and uploads nothing
+#   bin/release.sh upload <dir>             uploads <dir>/bundle.zip to Maven Central, waits for it
 #
 # A command which refuses says why and how to fix it on standard error, and on GitHub Actions in
-# the job's summary as well, and ends with status 1. 'engine' and 'notes' read GitHub and the
-# engine's container registry; 'notes' needs the GitHub CLI and a token in GH_TOKEN.
+# the job's summary as well, and ends with status 1. 'source', 'engine' and 'notes' read GitHub,
+# and 'engine' the engine's container registry; 'source' and 'notes' need the GitHub CLI and a token
+# in GH_TOKEN. 'bundle' needs the signing key in MAVEN_GPG_PRIVATE_KEY and its passphrase in
+# MAVEN_GPG_PASSPHRASE, and 'upload' a user token of Maven Central's portal in
+# MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_TOKEN.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 engine_repository="https://github.com/pbinitiative/zenbpm.git"
 engine_image="ghcr.io/pbinitiative/zenbpm"
+group="org.pbinitiative.zenbpm"
 group_path="org/pbinitiative/zenbpm"
+central="https://central.sonatype.com/api/v1/publisher"
+released_files="https://repo1.maven.org/maven2"
 
 refuse() {
   echo "$1" >&2
@@ -74,6 +84,22 @@ version() {
     refuse "A release tag reads v<major>.<minor>.<patch>, for example v2.0.0, but this one is '$tag'. Delete it and push a tag of that form."
   fi
   echo "${BASH_REMATCH[1]}"
+}
+
+source_of_the_release() {
+  local version="$1" released commit status
+  released="$(property released.version)"
+  if [ "$version" != "$released" ]; then
+    refuse "The README and the wiki's page Home tell an application to take the release '$released', but this release would be '$version'. Set 'released.version' of the root pom.xml to $version, name that version in both, merge it, and tag the commit which says so."
+  fi
+  commit="$(git -C "$root" rev-parse HEAD)"
+  # the commit as main sees it: 'identical' is main's newest one, and 'behind' an older one of main
+  status="$(gh api "repos/$repository/compare/main...$commit" --jq '.status' 2>/dev/null || true)"
+  case "$status" in
+    identical | behind) ;;
+    *) refuse "The commit $commit is not on main, where every change is reviewed and checked before a release holds it. Merge it, and tag the commit it has on main." ;;
+  esac
+  echo "The documents name $version as the release, and the commit $commit is on main."
 }
 
 engine() {
@@ -184,47 +210,170 @@ A snapshot changes under the release which names it. Set 'spi-for-java.version' 
   echo "No POM of the release names a snapshot."
 }
 
-upload() {
-  local staged="$1/repository" url="$2" directory artifact version pom
-  if [ ! -d "$staged/$group_path" ]; then
-    refuse "$staged holds no staged release; run '$0 stage' first."
+# The version of a staged release, or a refusal where nothing is staged.
+staged_version() {
+  local parent="$1/repository/$group_path/zenbpm-vanillabp-adapter-parent" version
+  version="$(find "$parent" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null || true)"
+  if ! valid_version "$version"; then
+    refuse "$1 holds no staged release; run '$0 stage' first."
   fi
-  # the parent first, which every other POM names
-  while read -r directory; do
-    version="${directory##*/}"
-    artifact="$(basename "$(dirname "$directory")")"
-    pom="$directory/$artifact-$version.pom"
-    local files=(-Dfile="$pom")
-    if [ -f "$directory/$artifact-$version.jar" ]; then
-      files=(-Dfile="$directory/$artifact-$version.jar" -Dsources="$directory/$artifact-$version-sources.jar")
+  echo "$version"
+}
+
+# Every variable named has to have a value; only the names are ever printed.
+require() {
+  local name missing=""
+  for name in "$@"; do
+    [ -n "${!name:-}" ] || missing="$missing $name"
+  done
+  if [ -n "$missing" ]; then
+    refuse "These variables are empty:$missing. On GitHub they are secrets of the environment 'release', which the README's section 'Releasing' describes."
+  fi
+}
+
+# The directory 'bundle' and 'rehearse' work in, the key in it included, ends with the script.
+scratch=""
+clean_up() {
+  if [ -n "$scratch" ]; then
+    gpgconf --homedir "$scratch/keys" --kill all 2>/dev/null || true
+    rm -rf "$scratch"
+  fi
+}
+trap clean_up EXIT
+
+bundle() {
+  local version keys layout file
+  version="$(staged_version "$1")"
+  require MAVEN_GPG_PRIVATE_KEY MAVEN_GPG_PASSPHRASE
+  scratch="$(mktemp -d)"
+  keys="$scratch/keys"
+  layout="$scratch/layout"
+  mkdir -m 700 "$keys"
+  mkdir "$layout"
+  if ! gpg --homedir "$keys" --batch --quiet --import <<<"$MAVEN_GPG_PRIVATE_KEY"; then
+    refuse "MAVEN_GPG_PRIVATE_KEY holds no key gpg can import. It is the armored export of the signing key: gpg --armor --export-secret-keys <key>."
+  fi
+  while read -r file; do
+    file="$group_path/${file%%/*}/$version/${file#*/}"
+    mkdir -p "$layout/$(dirname "$file")"
+    cp "$1/repository/$file" "$layout/$file"
+    if ! gpg --homedir "$keys" --batch --quiet --pinentry-mode loopback --passphrase-fd 3 \
+      --armor --detach-sign --output "$layout/$file.asc" "$layout/$file" 3<<<"$MAVEN_GPG_PASSPHRASE"; then
+      refuse "gpg could not sign $file. MAVEN_GPG_PASSPHRASE has to be the passphrase of the key in MAVEN_GPG_PRIVATE_KEY, and the key must not have expired."
     fi
-    # the deploy plugin of the root POM, with the credentials of server 'github' the settings name
-    (cd "$root" && mvn --batch-mode --no-transfer-progress --non-recursive \
-      --settings "$root/.github/workflows/settings.xml" \
-      deploy:deploy-file "${files[@]}" -DpomFile="$pom" -DrepositoryId=github -Durl="$url")
-  done < <(find "$staged/$group_path" -mindepth 2 -maxdepth 2 -type d | sort |
-    awk '/zenbpm-vanillabp-adapter-parent\// { print; next } { rest = rest $0 "\n" } END { printf "%s", rest }')
+    md5sum <"$layout/$file" | cut -d ' ' -f 1 >"$layout/$file.md5"
+    sha1sum <"$layout/$file" | cut -d ' ' -f 1 >"$layout/$file.sha1"
+  done < <(published_files "$1/repository")
+  (cd "$layout" && zip --quiet --recurse-paths - org) >"$1/bundle.zip"
+  echo "Signed the files of $version and packed them into $1/bundle.zip."
 }
 
 rehearse() {
-  local staged="$1" target uploaded expected file
-  target="$(mktemp -d)"
-  # shellcheck disable=SC2064 # the directory is known now
-  trap "rm -rf '$target'" EXIT
-  # Maven writes its errors to standard output, which goes to the log with them, not to the result
-  upload "$staged" "file://$target" >&2
-  expected="$(published_files "$staged/repository")"
-  uploaded="$(published_files "$target")"
-  if [ "$uploaded" != "$expected" ]; then
-    refuse "The upload did not carry exactly the staged files into a local repository:
-$(diff <(echo "$expected") <(echo "$uploaded") | sed -n 's/^< /    missing:    /p; s/^> /    unexpected: /p')"
+  local keys unpacked version expected bundled file path
+  version="$(staged_version "$1")"
+  scratch="$(mktemp -d)"
+  keys="$scratch/keys"
+  unpacked="$scratch/unpacked"
+  mkdir -m 700 "$keys"
+  mkdir "$unpacked"
+  gpg --homedir "$keys" --batch --quiet --pinentry-mode loopback --passphrase rehearsal \
+    --quick-generate-key "A rehearsal which releases nothing" default default 1d 2>/dev/null
+  # 'bundle' runs as a process of its own, as a release runs it, and this one keeps the key to check
+  # the signatures with
+  MAVEN_GPG_PRIVATE_KEY="$(gpg --homedir "$keys" --batch --quiet --pinentry-mode loopback \
+    --passphrase rehearsal --armor --export-secret-keys)" \
+    MAVEN_GPG_PASSPHRASE=rehearsal "${BASH_SOURCE[0]}" bundle "$1"
+  unzip -q "$1/bundle.zip" -d "$unpacked"
+  # a bundle signed with the throw-away key is nothing to keep beside the staged release
+  rm "$1/bundle.zip"
+  expected="$(published_files "$1/repository" | sed 'p; s/$/.asc/p; s/\.asc$/.md5/p; s/\.md5$/.sha1/' | sort)"
+  bundled="$(cd "$unpacked" && find . -type f -printf '%P\n' |
+    sed -E "s#^$group_path/([^/]+)/$version/#\1/#" | sort)"
+  if [ "$bundled" != "$expected" ]; then
+    refuse "The bundle does not hold exactly the staged files, each with its signature and its checksums:
+$(diff <(echo "$expected") <(echo "$bundled") | sed -n 's/^< /    missing:    /p; s/^> /    unexpected: /p')"
   fi
   while read -r file; do
-    if ! cmp --silent "$staged/repository/$group_path/${file%%/*}"/*/"${file#*/}" "$target/$group_path/${file%%/*}"/*/"${file#*/}"; then
-      refuse "The upload changed $file on its way into a local repository."
+    path="$group_path/${file%%/*}/$version/${file#*/}"
+    if ! cmp --silent "$1/repository/$path" "$unpacked/$path"; then
+      refuse "The bundle changed $file."
     fi
-  done <<<"$expected"
-  echo "The upload carried the $(echo "$expected" | wc -l) staged files unchanged into a local repository."
+    if ! gpg --homedir "$keys" --batch --quiet --verify "$unpacked/$path.asc" "$unpacked/$path" 2>/dev/null; then
+      refuse "The signature of $file in the bundle does not fit the file."
+    fi
+    if ! echo "$(<"$unpacked/$path.md5")  $unpacked/$path" | md5sum --check --status ||
+      ! echo "$(<"$unpacked/$path.sha1")  $unpacked/$path" | sha1sum --check --status; then
+      refuse "A checksum of $file in the bundle does not fit the file."
+    fi
+  done < <(published_files "$1/repository")
+  echo "The bundle holds the $(published_files "$1/repository" | wc -l) staged files unchanged, each signed and with its checksums."
+}
+
+# Calls the portal of Maven Central and prints its answer. The token goes to curl through a file
+# descriptor, because every process of a machine can read another one's arguments.
+portal() {
+  local answer status
+  answer="$(curl --silent --show-error --max-time 600 --write-out '\n%{http_code}' \
+    --config <(printf 'header = "Authorization: Bearer %s"\n' \
+      "$(printf '%s:%s' "$MAVEN_CENTRAL_USERNAME" "$MAVEN_CENTRAL_TOKEN" | base64 --wrap 0)") "$@")" || return 1
+  status="${answer##*$'\n'}"
+  echo "${answer%$'\n'*}"
+  case "$status" in
+    2??) ;;
+    401 | 403)
+      echo "Maven Central answered $status: MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_TOKEN are no user token which may publish $group." >&2
+      return 1
+      ;;
+    *)
+      echo "Maven Central answered $status." >&2
+      return 1
+      ;;
+  esac
+}
+
+upload() {
+  local version pom held deployment answer state="" look
+  version="$(staged_version "$1")"
+  require MAVEN_CENTRAL_USERNAME MAVEN_CENTRAL_TOKEN
+  if [ ! -s "$1/bundle.zip" ]; then
+    refuse "$1 holds no bundle.zip; run '$0 bundle' first."
+  fi
+  # A deployment is published as a whole, so one POM answers for all of it. A job which is run again
+  # after its upload was published goes on with its next step.
+  pom="$released_files/$group_path/zenbpm-vanillabp-adapter-parent/$version/zenbpm-vanillabp-adapter-parent-$version.pom"
+  held="$(curl --silent --head --max-time 60 --output /dev/null --write-out '%{http_code}' "$pom" || true)"
+  case "$held" in
+    200)
+      echo "Maven Central holds $version already; nothing was uploaded."
+      return
+      ;;
+    404) ;;
+    *) refuse "Maven Central did not say whether it holds $version already, so nothing was uploaded: $pom answered '$held'. Run the job again." ;;
+  esac
+  deployment="$(portal --form "bundle=@$1/bundle.zip;type=application/octet-stream" \
+    "$central/upload?name=zenbpm-vanillabp-adapter-$version&publishingType=AUTOMATIC")" ||
+    refuse "Maven Central did not take the upload of $version: ${deployment:-no answer}"
+  if ! [[ "$deployment" =~ ^[0-9a-f-]{36}$ ]]; then
+    refuse "Maven Central answered the upload of $version with no deployment id but: $deployment"
+  fi
+  echo "Uploaded $version as the deployment $deployment."
+  # 50 minutes at most, below the limit of the job; a look which gets no answer is made again
+  for ((look = 0; look < 150; look++)); do
+    if answer="$(portal --max-time 60 --request POST "$central/status?id=$deployment")"; then
+      state="$(sed -nE 's/.*"deploymentState" *: *"([A-Z]+)".*/\1/p' <<<"$answer")"
+    fi
+    case "$state" in
+      PUBLISHED)
+        echo "Maven Central published $version."
+        return
+        ;;
+      FAILED)
+        refuse "Maven Central refused the deployment $deployment and published nothing of it: $answer"
+        ;;
+    esac
+    sleep "${CENTRAL_PAUSE:-20}"
+  done
+  refuse "The deployment $deployment of $version is still '${state:-unknown}'. Follow it at https://central.sonatype.com/publishing/deployments, and run this job again once it is published: it uploads nothing a second time then."
 }
 
 repository="${GITHUB_REPOSITORY:-pbinitiative/zenbpm-vanillabp-adapter}"
@@ -232,11 +381,13 @@ command="${1:-}"
 shift || true
 case "$command" in
   version) [ "$#" -le 1 ] || usage; version "${1:-}" ;;
+  source) [ "$#" -eq 1 ] || usage; source_of_the_release "$1" ;;
   engine) [ "$#" -eq 0 ] || usage; engine ;;
   notes) [ "$#" -eq 2 ] || usage; notes "$1" "$2" ;;
   stage) [ "$#" -eq 2 ] || usage; stage "$1" "$2" ;;
   dependencies) [ "$#" -eq 1 ] || usage; dependencies "$1" ;;
+  bundle) [ "$#" -eq 1 ] || usage; bundle "$1" ;;
   rehearse) [ "$#" -eq 1 ] || usage; rehearse "$1" ;;
-  upload) [ "$#" -eq 2 ] || usage; upload "$1" "$2" ;;
+  upload) [ "$#" -eq 1 ] || usage; upload "$1" ;;
   *) usage ;;
 esac
