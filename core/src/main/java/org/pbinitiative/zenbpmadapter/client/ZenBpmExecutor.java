@@ -35,8 +35,9 @@ import lombok.extern.slf4j.Slf4j;
  * <b>The slots.</b> Every handler runs in a slot, and there are as many slots as the execution
  * model says. A slot is taken before the handler is handed to the handler threads, and given back
  * after it returned. {@link #tryExecute(Runnable)} takes a free slot or answers <code>false</code>
- * at once, so the dispatcher, which runs on the timing threads, and the user-task poller, whose looks
- * the timing threads start, never wait.
+ * at once, so the dispatcher, which runs on the timing threads, never waits.
+ * {@link #tryExecute(Runnable, Duration)} waits for one in the submitting thread, but not longer than
+ * it is told, which is what the user-task poller does on the thread of its look.
  * {@link #execute(Runnable)} waits for a slot in the submitting thread. Either way no queue of
  * handlers grows here: the jobs which wait for a slot stay with the dispatcher, which is told
  * through {@link #onSlotFreed(Runnable)} when it can hand over the next one.
@@ -64,8 +65,8 @@ public abstract class ZenBpmExecutor {
     static final int TIMING_THREADS = 2;
 
     /**
-     * How often {@link #execute(Runnable)}, while it waits for a slot, checks whether the executor
-     * is shutting down. A slot which is given back ends the wait at once; only a shutdown is found
+     * How often {@link #execute(Runnable)} and {@link #tryExecute(Runnable, Duration)}, while they
+     * wait for a slot, check whether the executor is shutting down. A slot which is given back ends the wait at once; only a shutdown is found
      * this late.
      */
     static final Duration LOOK_FOR_A_SHUTDOWN_AGAIN = Duration.ofMillis(100);
@@ -243,18 +244,39 @@ public abstract class ZenBpmExecutor {
      */
     public void execute(final Runnable handler) {
         Objects.requireNonNull(handler, "handler");
-        if (onAHandlerThread.get()) {
-            throw new IllegalStateException("""
-                    ZenBPM[%s]: a handler waited for a slot of the threads it runs on, which can wait \
-                    for itself where every slot is taken; use tryExecute there""".formatted(adapterId));
-        }
-        if (timing.runsOn(Thread.currentThread())) {
-            throw new IllegalStateException("""
-                    ZenBPM[%s]: a timing thread waited for a slot, which holds the job stream back for \
-                    as long as a handler runs; use tryExecute there""".formatted(adapterId));
-        }
-        waitForAFreeSlot();
+        refuseAThreadWhichMustNotWait();
+        waitForAFreeSlot(LONGEST_WAIT);
         handOver(handler);
+    }
+
+    /**
+     * Runs a handler on a handler thread, and waits for a free slot first where every slot is
+     * taken, but not longer than the given time. The slot is given back once the handler returned.
+     * An exception the handler throws is logged.
+     *
+     * @param handler The handler
+     * @param atMost How long to wait for a slot; zero or less does not wait, and anything beyond
+     *            about 292 years counts as that long
+     * @return Whether the handler was handed over; <code>false</code> where every slot was taken all
+     *         the time
+     * @throws RejectedExecutionException As {@link #execute(Runnable)}
+     * @throws IllegalStateException As {@link #execute(Runnable)}
+     */
+    public boolean tryExecute(
+        final Runnable handler,
+        final Duration atMost
+    ) {
+        Objects.requireNonNull(handler, "handler");
+        Objects.requireNonNull(atMost, "atMost");
+        refuseAThreadWhichMustNotWait();
+        if (shuttingDown) {
+            throw new RejectedExecutionException(SHUTS_DOWN.formatted(adapterId));
+        }
+        if (!waitForAFreeSlot(atMost)) {
+            return false;
+        }
+        handOver(handler);
+        return true;
     }
 
     /**
@@ -308,21 +330,44 @@ public abstract class ZenBpmExecutor {
      * @throws InterruptedException Where the waiting thread is interrupted
      */
     public boolean awaitTermination(final Duration timeout) throws InterruptedException {
-        final var timeoutNanos = timeout.compareTo(LONGEST_WAIT) >= 0 ? Long.MAX_VALUE : timeout.toNanos();
+        final var timeoutNanos = nanosToWait(timeout);
         final var start = System.nanoTime();
         final var handlersEnded = handling.awaitTermination(timeoutNanos, TimeUnit.NANOSECONDS);
         final var remaining = Math.max(0, timeoutNanos - (System.nanoTime() - start));
         return timing.awaitTermination(remaining, TimeUnit.NANOSECONDS) && handlersEnded;
     }
 
-    private void waitForAFreeSlot() {
+    private void refuseAThreadWhichMustNotWait() {
+        if (onAHandlerThread.get()) {
+            throw new IllegalStateException("""
+                    ZenBPM[%s]: a handler waited for a slot of the threads it runs on, which can wait \
+                    for itself where every slot is taken; use tryExecute without a time there""".formatted(adapterId));
+        }
+        if (timing.runsOn(Thread.currentThread())) {
+            throw new IllegalStateException("""
+                    ZenBPM[%s]: a timing thread waited for a slot, which holds the job stream back for \
+                    as long as a handler runs; use tryExecute without a time there""".formatted(adapterId));
+        }
+    }
+
+    // false where every slot was taken for as long as the submitter wants to wait
+    private boolean waitForAFreeSlot(final Duration atMost) {
         // a free slot is taken at once, so a submitter which happens to be interrupted is not
         // refused for a wait it never had
         if (freeSlots.tryAcquire()) {
-            return;
+            return true;
         }
+        final var longest = nanosToWait(atMost);
+        final var waitsSince = System.nanoTime();
         try {
-            while (!freeSlots.tryAcquire(LOOK_FOR_A_SHUTDOWN_AGAIN.toNanos(), TimeUnit.NANOSECONDS)) {
+            while (true) {
+                final var left = longest - (System.nanoTime() - waitsSince);
+                if (left <= 0) {
+                    return false;
+                }
+                if (freeSlots.tryAcquire(Math.min(left, LOOK_FOR_A_SHUTDOWN_AGAIN.toNanos()), TimeUnit.NANOSECONDS)) {
+                    return true;
+                }
                 if (shuttingDown) {
                     throw new RejectedExecutionException(SHUTS_DOWN.formatted(adapterId));
                 }
@@ -334,6 +379,14 @@ public abstract class ZenBpmExecutor {
             throw new RejectedExecutionException(
                     "ZenBPM[%s]: interrupted while the handler waited for a slot".formatted(adapterId), e);
         }
+    }
+
+    // a time a long of nanoseconds cannot hold would throw, and one below zero could wrap
+    private static long nanosToWait(final Duration atMost) {
+        if (atMost.compareTo(LONGEST_WAIT) >= 0) {
+            return Long.MAX_VALUE;
+        }
+        return atMost.isPositive() ? atMost.toNanos() : 0;
     }
 
     private void handOver(final Runnable handler) {

@@ -247,6 +247,10 @@ maintainers, as their policy for the autonomous run asks.
 A notification cannot raise a BPMN error into the workflow; a method which raises one is warned
 about and the user task waits on.
 
+*"Each notification is handed to a handler slot with `tryExecute`, which never waits: where no slot is
+free the look ends, and the rest waits for the next one" is superseded by decision 74: the look waits
+for a slot, and one which waited for an interval is followed by the next look at once.*
+
 *The delivery id `<key>-canceled`, "the poller is the only source of a user task's `CANCELED`" and
 "a record the core no longer holds, after `vanillabp.delivery.retention` or once the end of its
 workflow released it, is told again after a restart" are superseded in part by decision 53: a
@@ -2369,3 +2373,42 @@ Every other `409` keeps its meaning of decision 30: it says that a job is gone o
 one of another call may be repeated. A BPMN file whose process is archived is refused with `409` too.
 That ends the deployment of the workflow module, as every file the engine refuses does, so nothing
 repeats it, and `ZenBpmErrors#refusedAsArchived` only chooses the message.
+
+### 74. A look at the user tasks waits for a handler slot
+
+A look of the user-task poller ended where no handler slot was free, and the next one started a whole
+`user-task-poll-interval` later (decision 12). A look hands jobs over much faster than a notification
+runs. So one look told the application of about as many user tasks as there are slots, and then
+nothing happened for an interval: with the defaults, four slots and five seconds, less than one user
+task a second, on a machine with nothing else to do. The blueprint `module-under-load` showed it. With
+four slots its run took 49 to 62 seconds or was not done after 70, with 24 slots it took 22.
+
+So the look waits for the next free slot and goes on. The same run takes 19 to 30 seconds with four
+slots since then. A look runs on a thread of its own, so its wait holds up neither the job stream nor
+the timing threads (`ZenBpmExecutor#tryExecute(Runnable, Duration)`). Listing again as soon as a slot
+became free was rejected: each such look reads every page before it again, and the waits of a
+notification which failed are counted in looks, so more looks would shorten them.
+
+- **How long.** All waits of one look together last one interval at most. Then the look ends, what it
+  did not hand over stays out of the set, and the next look starts at once, because an interval
+  passed already. Only the waits count, not the time the engine takes to list. So where every slot
+  stays taken, the engine is asked as often as before, and a look at a long listing still waits.
+- **What comes first.** A look which did not reach its end is followed by one which begins with the
+  list behind the one it ended in. Otherwise the cancellations of a type, which are listed after its
+  creations, would wait for as long as there are more creations than the slots can take.
+- **A user task which is gone.** What a look listed grows old while it waits. A creation told for a
+  user task which is gone would set a person to work on it, and nothing would correct it where the
+  user task was completed at the engine, because a completed one is in no list. So a job handed over
+  after a wait is read again (`GET /v1/jobs/{key}`) before its creation is told. Without a wait the
+  listing is as good as a second read, and none is made. What remains is the time between that read
+  and the method, and an engine node which lags behind, as in decision 12.
+- **The stop.** The look ends with the last module, also while it waits, and a notification which
+  gets its slot after the stop of its module does not find the module any more.
+
+Two limits remain. The jobs of the stream and the look ask for the same slots, and the dispatcher asks
+on the thread which gives a slot back, so it usually comes first. Where jobs always wait at the
+dispatcher, the look gets a few of a hundred slots (3 to 9 when measured), so user tasks are told
+slowly. An INFO says so once until a look reaches its end. Before, such a look got a slot only where
+one happened to be free. And the engine pages by position. A look which waits between two pages may
+pass over user tasks, because the ones before them left the state meanwhile; the next look tells
+them.

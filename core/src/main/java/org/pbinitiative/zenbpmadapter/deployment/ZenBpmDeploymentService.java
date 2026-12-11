@@ -913,7 +913,8 @@ public class ZenBpmDeploymentService implements AdapterDeploymentService<ZenBpmB
                 .get()
                 .jobTypes()
                 .forEach(jobType -> stream.unsubscribe(workflowModuleId, jobType));
-        // before the handler hears of the stop, so no look hands the module a user task after it
+        // before the handler hears of the stop: a notification which starts after this does not find
+        // the module any more, and one which found it before runs within its drain
         userTaskPoller().unregister(workflowModuleId);
         dispatcher().unregister(workflowModuleId);
         started

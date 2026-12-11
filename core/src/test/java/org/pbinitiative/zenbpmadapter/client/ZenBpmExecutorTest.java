@@ -459,11 +459,19 @@ class ZenBpmExecutorTest {
                     .get(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK, TimeUnit.MILLISECONDS));
             assertInstanceOf(IllegalStateException.class, refusal.getCause());
             assertEquals(
-                    "ZenBPM[orders]: a timing thread waited for a slot, which holds the job stream back for as long as a handler runs; use tryExecute there",
+                    "ZenBPM[orders]: a timing thread waited for a slot, which holds the job stream back for as long as a handler runs; use tryExecute without a time there",
                     refusal
                             .getCause()
                             .getMessage());
             assertTrue(trying.get(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK, TimeUnit.MILLISECONDS));
+
+            final var waitingForATime = executor
+                    .timing()
+                    .submit(() -> executor.tryExecute(() -> {
+                    }, Duration.ofMillis(1)));
+            final var refusalOfTheTime = assertThrows(ExecutionException.class, () -> waitingForATime
+                    .get(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK, TimeUnit.MILLISECONDS));
+            assertInstanceOf(IllegalStateException.class, refusalOfTheTime.getCause());
         } finally {
             executor.shutdownNow();
         }
@@ -534,6 +542,70 @@ class ZenBpmExecutorTest {
                     .filter(free -> free == 1));
         } finally {
             release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("executionModels")
+    @DisplayName("tryExecute with a time waits for a slot no longer than that, takes one which becomes free meanwhile, and is refused where the executor shuts down while it waits")
+    void tryExecuteWaitsNoLongerThanItIsTold(
+        final String model,
+        final IntFunction<ZenBpmExecutor> executionModel
+    ) throws Exception {
+        final var executor = executionModel.apply(1);
+        final var release = new CountDownLatch(1);
+        final var releaseTheSecond = new CountDownLatch(1);
+        try {
+            takeEverySlot(executor, 1, release);
+            final var ran = new AtomicInteger();
+            final var waited = System.nanoTime();
+            assertFalse(executor.tryExecute(ran::incrementAndGet, Duration.ofMillis(150)));
+            assertTrue(System.nanoTime() - waited >= Duration
+                    .ofMillis(150)
+                    .toNanos(), "it waited for as long as it was told");
+            assertFalse(executor.tryExecute(ran::incrementAndGet, Duration.ZERO.minusSeconds(1)));
+            // further below zero than a long of nanoseconds goes
+            assertFalse(executor.tryExecute(ran::incrementAndGet, Duration.ofDays(-365_000)));
+            assertTrue(System.nanoTime() - waited < Duration
+                    .ofMillis(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK)
+                    .toNanos(), "it waited no longer than it was told");
+
+            final var inside = new CountDownLatch(1);
+            final var handedOver = new AtomicReference<Boolean>();
+            final var submitter = Thread
+                    .ofPlatform()
+                    .start(() -> handedOver.set(executor.tryExecute(() -> {
+                        inside.countDown();
+                        awaitQuietly(releaseTheSecond);
+                    }, Duration.ofDays(365_000))));
+            untilItWaitsForASlot(submitter);
+            release.countDown();
+            assertTrue(inside.await(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK, TimeUnit.MILLISECONDS));
+            submitter.join(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK);
+            assertEquals(Boolean.TRUE, handedOver.get());
+
+            final var refusal = new AtomicReference<RuntimeException>();
+            final var late = Thread
+                    .ofPlatform()
+                    .start(() -> {
+                        try {
+                            executor.tryExecute(ran::incrementAndGet, Duration.ofMillis(
+                                    UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK));
+                        } catch (final RuntimeException e) {
+                            refusal.set(e);
+                        }
+                    });
+            untilItWaitsForASlot(late);
+            executor.shutdown();
+            late.join(UNTIL_THE_EXECUTOR_COUNTS_AS_STUCK);
+            assertInstanceOf(RejectedExecutionException.class, refusal.get());
+            assertThrows(RejectedExecutionException.class, () -> executor.tryExecute(ran::incrementAndGet, Duration
+                    .ofSeconds(1)));
+            assertEquals(0, ran.get(), "a refused handler never ran");
+        } finally {
+            release.countDown();
+            releaseTheSecond.countDown();
             executor.shutdownNow();
         }
     }
