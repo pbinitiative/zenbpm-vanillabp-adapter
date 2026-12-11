@@ -14,13 +14,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -40,8 +38,8 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * them wrong. This test runs each command against stand-ins for git, curl, the GitHub CLI and Maven,
  * which answer as GitHub, the engine's registry, Maven Central and a build would, and holds the
  * script to what the README's section "Releasing" says: which tag releases which version, that a
- * release refuses a version the documents do not name, a commit which is not on <code>main</code>,
- * an engine pin which is no engine release, a tag without notes and a POM naming a snapshot, that
+ * release refuses a version the documents do not name, a commit which is not on <code>main</code>, an
+ * environment which asks for no approval, an engine pin which is no engine release, a tag without notes and a POM naming a snapshot, that
  * the build stages exactly the published files, that the bundle carries them unchanged with
  * signatures and checksums which fit, and what the upload makes of every answer of Maven Central.
  * The signatures are made and checked by gpg itself, with keys which live as long as a test.
@@ -81,13 +79,13 @@ class ReleaseScriptTest {
     }
 
     @Test
-    @DisplayName("A tag v<major>.<minor>.<patch> releases its version, and no tag the one the root POM's revision leads to")
+    @DisplayName("A tag v<major>.<minor>.<patch> releases its version, and no tag the one the documents name")
     void theVersionIsTheTagWithoutItsV() {
         assertEquals(new Run(0, "2.0.0\n"), release(Map.of(), "version", "v2.0.0"));
         assertEquals(new Run(0, "12.30.4\n"), release(Map.of(), "version", "v12.30.4"));
 
         write(adapter.resolve("pom.xml"),
-                "<project>\n  <properties>\n    <revision>3.1.0-SNAPSHOT</revision>\n  </properties>\n</project>\n");
+                "<project>\n  <properties>\n    <revision>3.0.1-SNAPSHOT</revision>\n    <released.version>3.1.0</released.version>\n  </properties>\n</project>\n");
         assertEquals(new Run(0, "3.1.0\n"), release(Map.of(), "version"));
     }
 
@@ -129,6 +127,46 @@ class ReleaseScriptTest {
             assertRefused(release(Map.of("COMPARED", status), "source", releasedVersion()),
                     "The commit %s is not on main".formatted(COMMIT));
         }
+    }
+
+    @Test
+    @DisplayName("Where GitHub gives no answer about the commit or the tag, the refusal blames neither")
+    void anAnswerWhichIsMissingBlamesNothing() {
+        final var failure = Map.of("GH_FAILS", "gh: API rate limit exceeded (HTTP 403)");
+
+        for (final var run : List.of(release(failure, "source", releasedVersion()), release(failure, "notes", "v2.0.0",
+                temporary
+                        .resolve("notes.md")
+                        .toString()),
+                release(failure, "approval"))) {
+            assertRefused(run, "Nothing is wrong with the tag: run the job again.");
+            assertTrue(run
+                    .output()
+                    .contains("API rate limit exceeded"), run.output());
+        }
+    }
+
+    @Test
+    @DisplayName("An environment with a reviewer, no way past it and tags only is accepted")
+    void anEnvironmentWhichAsksForAnApprovalIsAccepted() {
+        assertEquals(new Run(0, "A release waits for the approval of a reviewer of the environment 'release'.\n"),
+                release(Map.of("ENVIRONMENT", "1 false true"), "approval"));
+        assertEquals(List.of("api repos/pbinitiative/zenbpm-vanillabp-adapter/environments/release"), calls("gh"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "'' | This repository has no environment 'release'. GitHub would create it without any rule", //
+            "0 false true | names no required reviewer", //
+            "1 true true | lets an administrator publish a release past its reviewers", //
+            "1 false false | is open to every branch"
+    })
+    @DisplayName("An environment which lets a release through without an approval, or a branch to the signing key, is refused")
+    void anEnvironmentWhichAsksForNoApprovalIsRefused(
+        final String environment,
+        final String expected
+    ) {
+        assertRefused(release(Map.of("ENVIRONMENT", environment), "approval"), expected);
     }
 
     @Test
@@ -396,14 +434,18 @@ class ReleaseScriptTest {
         final String file,
         final String expected
     ) {
-        // the core alone, because signing every file takes most of the time of this test
-        final var release = stage();
-        for (final var module : List.of("spring-boot", "quarkus", "quarkus-deployment")) {
-            delete(release.resolve("repository/org/pbinitiative/zenbpm/zenbpm-vanillabp-adapter-%s".formatted(module)));
-        }
-
+        // a release of the core alone, because signing every file takes most of the time of this test
+        write(adapter.resolve("bin/published-artifacts.sh"), """
+                #!/usr/bin/env bash
+                {
+                  for file in .jar -sources.jar -javadoc.jar .pom; do
+                    echo "zenbpm-vanillabp-adapter/zenbpm-vanillabp-adapter-$1$file"
+                  done
+                  echo "zenbpm-vanillabp-adapter-parent/zenbpm-vanillabp-adapter-parent-$1.pom"
+                } | sort
+                """);
         assertRefused(release(Map.of(damage, "zenbpm-vanillabp-adapter-2.0.0%s".formatted(file)), "rehearse",
-                release.toString()), expected);
+                stage().toString()), expected);
     }
 
     @Test
@@ -417,6 +459,61 @@ class ReleaseScriptTest {
                 .toString()), "MAVEN_GPG_PRIVATE_KEY holds no key gpg can import");
         assertRefused(release(Map.of(), "bundle", temporary.toString()), "holds no staged release");
         assertFalse(Files.exists(release.resolve("bundle.zip")));
+    }
+
+    @Test
+    @DisplayName("A staged release which lost a file on its way to the signing is not bundled")
+    void anIncompleteReleaseIsNotBundled() throws IOException {
+        final var release = stage();
+        Files.delete(release.resolve(
+                "repository/org/pbinitiative/zenbpm/zenbpm-vanillabp-adapter-quarkus/2.0.0/zenbpm-vanillabp-adapter-quarkus-2.0.0.jar"));
+
+        for (final var command : List.of("bundle", "rehearse")) {
+            assertRefused(release(Map.of("MAVEN_GPG_PASSPHRASE", "x", "MAVEN_GPG_PRIVATE_KEY", "y"), command, release
+                    .toString()),
+                    "missing:    zenbpm-vanillabp-adapter-quarkus/zenbpm-vanillabp-adapter-quarkus-2.0.0.jar");
+        }
+        assertFalse(Files.exists(release.resolve("bundle.zip")));
+    }
+
+    @Test
+    @DisplayName("A wrong passphrase is refused, and no key is left behind, neither then nor after a rehearsal")
+    void noKeyIsLeftBehind() throws IOException {
+        // short, because the agent of gpg listens on a socket in it, whose path may have 107 characters
+        final var workspace = Files.createTempDirectory("keys");
+        final var release = stage();
+        final var tmpdir = Map.of("TMPDIR", workspace.toString());
+        try {
+            assertEquals(0, release(tmpdir, "rehearse", release.toString()).status());
+            assertEquals(List.of(), List.of(workspace
+                    .toFile()
+                    .list()), "a rehearsal leaves nothing behind");
+
+            final var environment = new HashMap<>(tmpdir);
+            environment.put("MAVEN_GPG_PRIVATE_KEY", secretKey("right"));
+            environment.put("MAVEN_GPG_PASSPHRASE", "wrong");
+            assertRefused(release(environment, "bundle", release.toString()),
+                    "MAVEN_GPG_PASSPHRASE has to be the passphrase of the key in MAVEN_GPG_PRIVATE_KEY");
+            assertEquals(List.of(), List.of(workspace
+                    .toFile()
+                    .list()), "a refused signature leaves no key behind");
+        } finally {
+            Files.delete(workspace);
+        }
+    }
+
+    @Test
+    @DisplayName("Where gpg cannot make the key of the rehearsal, the refusal says why")
+    void aRehearsalWithoutAKeySaysWhy() {
+        final var release = stage().toString();
+        final var gpg = temporary.resolve("stand-ins/gpg");
+        write(gpg, "#!/usr/bin/env bash\necho 'gpg: no entropy today' >&2\nexit 2\n");
+        gpg
+                .toFile()
+                .setExecutable(true);
+
+        assertRefused(release(Map.of(), "rehearse", release),
+                "gpg could not make the throw-away key of the rehearsal: gpg: no entropy today");
     }
 
     @Test
@@ -434,7 +531,7 @@ class ReleaseScriptTest {
         assertTrue(calls
                 .getFirst()
                 .endsWith(
-                        "https://repo1.maven.org/maven2/org/pbinitiative/zenbpm/zenbpm-vanillabp-adapter-parent/2.0.0/zenbpm-vanillabp-adapter-parent-2.0.0.pom"),
+                        "https://central.sonatype.com/api/v1/publisher/published?namespace=org.pbinitiative.zenbpm&name=zenbpm-vanillabp-adapter-parent&version=2.0.0"),
                 calls::toString);
         assertTrue(calls
                 .get(1)
@@ -457,17 +554,30 @@ class ReleaseScriptTest {
     @Test
     @DisplayName("A version Maven Central holds already is not uploaded again, so the job can be run again")
     void aPublishedVersionIsNotUploadedAgain() {
-        assertEquals(new Run(0, "Maven Central holds 2.0.0 already; nothing was uploaded.\n"), release(central("HELD",
-                "200"), "upload", bundled().toString()));
+        assertEquals(new Run(0, "Maven Central holds 2.0.0 already; nothing was uploaded.\n"),
+                release(central("HELD", "{\"published\":true} 200"), "upload", bundled().toString()));
         assertEquals(1, calls("curl").size());
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "error 500", "{} 200", "lost"
+    })
     @DisplayName("Where Maven Central does not say whether it holds the version, nothing is uploaded")
-    void nothingIsUploadedWhereMavenCentralDoesNotAnswer() {
-        assertRefused(release(central("HELD", "503"), "upload", bundled().toString()),
+    void nothingIsUploadedWhereMavenCentralDoesNotAnswer(final String answer) {
+        assertRefused(release(central("HELD", answer), "upload", bundled().toString()),
                 "Maven Central did not say whether it holds 2.0.0 already, so nothing was uploaded");
         assertEquals(1, calls("curl").size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "lost", "gateway 502"
+    })
+    @DisplayName("An upload without an answer may have arrived, so the refusal sends the reader to the portal first")
+    void anUploadWithoutAnAnswerMayHaveArrived(final String answer) {
+        assertRefused(release(central("UPLOADED", answer), "upload", bundled().toString()),
+                "may have taken it all the same. Look at https://central.sonatype.com/publishing/deployments before you run this job again");
     }
 
     @Test
@@ -483,8 +593,10 @@ class ReleaseScriptTest {
     void aRefusedUploadIsNotWaitedFor() {
         final var release = bundled().toString();
 
-        assertRefused(release(central("UPLOADED", "Invalid auth 401"), "upload", release),
+        assertRefused(release(central("HELD", "Invalid auth 401"), "upload", release),
                 "Maven Central answered 401: MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_TOKEN are no user token");
+        assertRefused(release(central("UPLOADED", "Bad bundle 400"), "upload", release),
+                "Maven Central did not take the upload of 2.0.0: Bad bundle");
         assertRefused(release(central("UPLOADED", "maintenance 200"), "upload", release),
                 "Maven Central answered the upload of 2.0.0 with no deployment id but: maintenance");
         assertTrue(calls("curl")
@@ -495,10 +607,12 @@ class ReleaseScriptTest {
     @Test
     @DisplayName("A deployment which is never published ends the upload and says where to follow it")
     void aDeploymentIsNotWaitedForWithoutAnEnd() {
-        assertRefused(release(central("STATES", "PUBLISHING"), "upload", bundled().toString()),
+        final var environment = central("STATES", "PUBLISHING");
+        environment.put("CENTRAL_PATIENCE", "1");
+
+        assertRefused(release(environment, "upload", bundled().toString()),
                 "The deployment %s of 2.0.0 is still 'PUBLISHING'. Follow it at https://central.sonatype.com/publishing/deployments"
                         .formatted(DEPLOYMENT));
-        assertEquals(2 + 150, calls("curl").size());
     }
 
     @Test
@@ -545,6 +659,35 @@ class ReleaseScriptTest {
         final var release = stage();
         write(release.resolve("bundle.zip"), "a bundle");
         return release;
+    }
+
+    /** The armored export of a new signing key with the given passphrase. */
+    private String secretKey(final String passphrase) throws IOException {
+        final var home = Files.createTempDirectory("key");
+        final var armored = temporary.resolve("key.asc");
+        try {
+            final var process = new ProcessBuilder("bash", "-c", """
+                    set -e
+                    chmod 700 "$0"
+                    gpg="gpg --homedir $0 --batch --quiet --pinentry-mode loopback --passphrase $1"
+                    $gpg --quick-generate-key 'A key of a test' default default 1d
+                    $gpg --armor --export-secret-keys >"$2"
+                    gpgconf --homedir "$0" --kill all
+                    rm -rf "$0"
+                    """, home.toString(), passphrase, armored.toString())
+                    .redirectErrorStream(true)
+                    .redirectOutput(temporary
+                            .resolve("key.log")
+                            .toFile())
+                    .start();
+            assertTrue(process.waitFor(1, TimeUnit.MINUTES) && (process.exitValue() == 0), () -> "gpg made no key");
+            return Files.readString(armored);
+        } catch (final InterruptedException e) {
+            Thread
+                    .currentThread()
+                    .interrupt();
+            throw new AssertionError(e);
+        }
     }
 
     /** What an upload needs, and one more answer of Maven Central. */
@@ -651,11 +794,13 @@ class ReleaseScriptTest {
     /**
      * The stand-ins: git answers <code>ls-remote</code> with <code>LS_REMOTE</code> and names
      * {@link #COMMIT} as the commit checked out; curl answers the registry's token and the digest
-     * <code>DIGEST</code> of a tag's image, and for Maven Central <code>HELD</code>, whether it holds
-     * the version, <code>UPLOADED</code>, the answer and the status of an upload, and one of
+     * <code>DIGEST</code> of a tag's image, and for Maven Central <code>HELD</code>, the answer and
+     * the status where it is asked for the version, <code>UPLOADED</code>, the same for an upload,
+     * <code>lost</code> for no answer, and one of
      * <code>STATES</code> for each look at the deployment, <code>none</code> for no answer and the
      * last one for every look after it; gh answers the tag's reference with <code>TAG_OBJECT</code>,
-     * its message with <code>TAG_MESSAGE</code> and a comparison with <code>COMPARED</code>; Maven
+     * its message with <code>TAG_MESSAGE</code>, a comparison with <code>COMPARED</code> and the rules of
+     * the environment with <code>ENVIRONMENT</code>, or everything with <code>GH_FAILS</code>; Maven
      * stages the published files of the version into the deploy directory a build names, leaving out
      * <code>MISSING</code> and adding <code>EXTRA</code>; zip packs as it does, after it left out
      * <code>DROPPED</code> and changed <code>CHANGED</code>.
@@ -681,9 +826,14 @@ class ReleaseScriptTest {
                           previous="$argument"
                         done
                         case " $* " in
-                          *" https://repo1.maven.org/"*) printf '%s' "${HELD:-404}" ;;
+                          *" https://central.sonatype.com/api/v1/publisher/published"*)
+                            held="${HELD:-}"
+                            [ -n "$held" ] || held='{"published":false} 200'
+                            [ "$held" != lost ] || exit 28
+                            printf '%s\\n%s' "${held% *}" "${held##* }" ;;
                           *" https://central.sonatype.com/api/v1/publisher/upload"*)
                             uploaded="${UPLOADED:-28570f16-da32-4c14-bd2e-c1acc0782365 201}"
+                            [ "$uploaded" != lost ] || exit 28
                             printf '%s\\n%s' "${uploaded% *}" "${uploaded##* }" ;;
                           *" https://central.sonatype.com/api/v1/publisher/status"*)
                             read -ra states <<<"$STATES"
@@ -703,8 +853,10 @@ class ReleaseScriptTest {
                 """
                         #!/usr/bin/env bash
                         echo "$1 $2" >>"$STAND_INS/gh.calls"
+                        if [ -n "${GH_FAILS:-}" ]; then echo "$GH_FAILS" >&2; exit 1; fi
                         case "$2" in
                           */git/ref/tags/*) [ -n "${TAG_OBJECT:-}" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }; echo "$TAG_OBJECT" ;;
+                          */environments/*) [ -n "${ENVIRONMENT:-}" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }; echo "$ENVIRONMENT" ;;
                           */compare/*) [ -n "${COMPARED:-}" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }; echo "$COMPARED" ;;
                           */git/tags/*) printf '%s\\n' "$TAG_MESSAGE" ;;
                           *) exit 3 ;;
@@ -763,18 +915,6 @@ class ReleaseScriptTest {
         try {
             Files.createDirectories(to.getParent());
             Files.copy(from, to, StandardCopyOption.COPY_ATTRIBUTES, StandardCopyOption.REPLACE_EXISTING);
-        } catch (final IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    private static void delete(final Path directory) {
-        try (Stream<Path> files = Files.walk(directory)) {
-            for (final var file : files
-                    .sorted(Comparator.reverseOrder())
-                    .toList()) {
-                Files.delete(file);
-            }
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
         }

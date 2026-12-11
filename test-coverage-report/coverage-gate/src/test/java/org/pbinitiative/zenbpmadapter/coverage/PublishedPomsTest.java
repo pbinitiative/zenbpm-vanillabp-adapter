@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
@@ -77,6 +78,16 @@ class PublishedPomsTest {
     private static final Pattern FOR_THIS_BUILD_ALONE = Pattern.compile(
             "<(repositories|pluginRepositories|profiles)>");
 
+    /** The fields of https://central.sonatype.org/publish/requirements/, each as it stands in a POM. */
+    private static final Map<String, Pattern> ASKED_FOR_BY_MAVEN_CENTRAL = Map
+            .of(
+                    "name", Pattern.compile("(?m)^  <name>[^<]+</name>"),
+                    "description", Pattern.compile("(?m)^  <description>[^<]+</description>"),
+                    "url", Pattern.compile("(?m)^  <url>[^<]+</url>"),
+                    "licenses", Pattern.compile("(?s)<license>\\s*<name>[^<]+</name>\\s*<url>[^<]+</url>"),
+                    "developers", Pattern.compile("(?s)<developer>.*?<name>[^<]+</name>.*?</developer>"),
+                    "scm", Pattern.compile("(?s)<connection>[^<]+</connection>\\s*<developerConnection>[^<]+<"));
+
     private static final Set<String> TOOLS_OF_THIS_BUILD = Set
             .of(
                     "org.projectlombok:lombok",
@@ -111,21 +122,8 @@ class PublishedPomsTest {
     @Test
     @DisplayName("no POM of this repository hands an application a repository or a profile")
     void noPomHandsAnApplicationARepositoryOrAProfile() throws IOException {
-        final List<Path> flattened;
-        try (var files = Files.walk(ROOT)) {
-            flattened = files
-                    .filter(path -> path.endsWith(PublishedPoms.THE_FLATTENED_POM) && !ROOT
-                            .relativize(path)
-                            .toString()
-                            .matches("(.*/)?(target|examples|node_modules)/.*"))
-                    .toList();
-        }
-        assertTrue(flattened.contains(ROOT.resolve(PublishedPoms.THE_FLATTENED_POM)), """
-                The build has flattened no POM of the root. This test reads what the reactor wrote \
-                before it, so run it at the end of the whole build.""");
-
         final var handingOn = new TreeSet<String>();
-        for (final var pom : flattened) {
+        for (final var pom : flattenedPoms()) {
             if (FOR_THIS_BUILD_ALONE
                     .matcher(Files.readString(pom))
                     .find()) {
@@ -139,6 +137,70 @@ class PublishedPomsTest {
                 adapter reads VanillaBP's release from Maven Central alone. Keep repositories in the \
                 root POM's profile 'vanillabp-snapshots', and '<profiles>remove</profiles>' in the \
                 'pomElements' of the flatten plugin.""");
+    }
+
+    /**
+     * Maven Central refuses a release one of whose POMs lacks a field it asks for, and says so only
+     * once the tag is pushed and the release approved.
+     */
+    @Test
+    @DisplayName("every published POM says what Maven Central asks for")
+    void everyPublishedPomSaysWhatMavenCentralAsksFor() throws IOException {
+        final var lacking = new TreeSet<String>();
+        var published = 0;
+        for (final var pom : flattenedPoms()) {
+            if (isNotPublished(pom.getParent())) {
+                continue;
+            }
+            published++;
+            final var content = Files.readString(pom);
+            // the fields of the project itself, which stand before its dependencies
+            final var project = content.substring(0, content.contains("<dependencies>")
+                    ? content.indexOf("<dependencies>")
+                    : content.length());
+            for (final var field : ASKED_FOR_BY_MAVEN_CENTRAL.entrySet()) {
+                if (!field
+                        .getValue()
+                        .matcher(project)
+                        .find()) {
+                    lacking.add("%s: %s".formatted(ROOT.relativize(pom), field.getKey()));
+                }
+            }
+        }
+        assertEquals(5, published, "the parent, the core, Spring Boot and the two Quarkus modules are published");
+        assertEquals(Set.of(), lacking, """
+                These published POMs lack a field, so Maven Central would refuse the release. A module names \
+                its own <name> and <description>, and the root POM the rest.""");
+    }
+
+    /** A module is not published where its POM says so, or the one of the aggregator around it. */
+    private static boolean isNotPublished(final Path module) throws IOException {
+        for (final var directory : module.equals(ROOT) ? List.of(module) : List.of(module, module.getParent())) {
+            final var pom = directory.resolve("pom.xml");
+            if (Files.exists(pom) && Files
+                    .readString(pom)
+                    .contains("<maven.deploy.skip>true</maven.deploy.skip>")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The POMs the flatten plugin wrote for this reactor. */
+    private static List<Path> flattenedPoms() throws IOException {
+        final List<Path> flattened;
+        try (var files = Files.walk(ROOT)) {
+            flattened = files
+                    .filter(path -> path.endsWith(PublishedPoms.THE_FLATTENED_POM) && !ROOT
+                            .relativize(path)
+                            .toString()
+                            .matches("(.*/)?(target|examples|node_modules)/.*"))
+                    .toList();
+        }
+        assertTrue(flattened.contains(ROOT.resolve(PublishedPoms.THE_FLATTENED_POM)), """
+                The build has flattened no POM of the root. This test reads what the reactor wrote \
+                before it, so run it at the end of the whole build.""");
+        return flattened;
     }
 
 }

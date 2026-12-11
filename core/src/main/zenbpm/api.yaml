@@ -1,4 +1,5 @@
 # Copied unchanged from pbinitiative/zenbpm openapi/api.yaml at commit b04e7d0fa7f152325dfa26d0525547333e529540 (2026-12-09), the commit of the image ghcr.io/pbinitiative/zenbpm@sha256:3a24330e5c842d16f5b5893179d94320c0d3a9f6b52335a06053106197203d0d.
+# This copy is under the MIT License, see NOTICE; 'info.license' below names the licence of the engine.
 openapi: 3.0.0
 
 info:

@@ -1,18 +1,20 @@
 name: Release
 # The only way a version of this adapter is released. A pushed tag v<major>.<minor>.<patch> builds
 # that version from the tag with every test and the coverage gate, and refuses before uploading
-# anything: a version the documents do not name, a commit which is not on main, an engine pin which
-# is no engine release, a tag which carries no notes, and a POM which names a snapshot. Only then,
-# and only once a reviewer of the environment 'release' approved it, does the job 'publish' sign the
-# files the build staged, upload them to Maven Central and create the GitHub release with the tag's
-# message as its notes. See decision 75 in the repository's DECISIONS.md for the release, and see
-# decision 66 in the repository's DECISIONS.md for the engine it names.
+# anything: a version the documents do not name, a commit which is not on main, an environment
+# 'release' which asks for no approval, an engine pin which is no engine release, a tag which carries
+# no notes, and a POM which names a snapshot. Only then, and only once a reviewer of the environment
+# 'release' approved it, does the job 'publish' sign the files the build staged, upload them to Maven
+# Central and create the GitHub release with the tag's message as its notes. See decision 75 in the
+# repository's DECISIONS.md for the release, and see decision 66 in the repository's DECISIONS.md for
+# the engine it names.
 #
-# Every other run is a dry run which publishes nothing: it runs every step of the job 'build' up
-# to the upload, with the version of a tag it is given or the one the root POM's revision leads
-# to, writes each refusal into the run's summary instead of stopping, and signs and packs the staged
-# files with a throw-away key only. The README's section 'Releasing' describes the workflow, and
-# ReleaseWorkflowTest in test-coverage-report/coverage-gate holds it to what the README says.
+# Every other run is a dry run which publishes nothing: it runs every step of the job 'build' up to
+# the upload, with the version of a tag it is given or the one the documents name
+# ('released.version' of the root POM), writes each refusal into the run's summary instead of
+# stopping, and signs and packs the staged files with a throw-away key only. The README's section
+# 'Releasing' describes the workflow, and ReleaseWorkflowTest in test-coverage-report/coverage-gate
+# holds it to what the README says.
 "on":
   push:
     tags:
@@ -21,7 +23,7 @@ name: Release
   workflow_dispatch:
     inputs:
       tag:
-        description: "The tag whose release the dry run rehearses, for example v2.0.0; empty for the one of the root POM's revision. Nothing is published."
+        description: "The tag to rehearse, for example v2.0.0: its version and its notes, with the code of the branch chosen above. Empty for the version the documents name. Nothing is published."
         required: false
         default: ""
         type: string
@@ -48,10 +50,12 @@ jobs:
       # the engine image the integration tests start is pulled from ghcr.io logged in as this
       # workflow, as in checks.yaml
       packages: read
+      # reads the rules of the environment 'release'
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
     env:
-      # the pushed tag, the tag a dispatch names, or none, which stands for the root POM's revision
+      # the pushed tag, the tag a dispatch names, or none, which stands for the version the documents name
       TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
     steps:
       - uses: actions/checkout@v7
@@ -65,7 +69,7 @@ jobs:
       # The refusals below stop a release before anything is built or uploaded. A dry run writes them
       # into the summary and goes on, so it shows what a release of this commit would meet and still
       # tests everything after them. A dry run of a pull request always meets the first one, because
-      # its commit is not on main yet.
+      # its commit is not on main.
       - name: Refuse a version the documents do not name and a commit which is not on main
         id: source
         continue-on-error: ${{ github.event_name != 'push' }}
@@ -73,6 +77,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
         run: bin/release.sh source "$VERSION"
+      - name: Refuse an environment which asks for no approval
+        id: approval
+        continue-on-error: ${{ github.event_name != 'push' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bin/release.sh approval
       - name: Refuse an engine pin which is no engine release
         id: engine
         continue-on-error: ${{ github.event_name != 'push' }}
@@ -109,7 +119,8 @@ jobs:
         run: bin/release.sh dependencies "$RUNNER_TEMP/release"
       - name: Rehearse the bundle for Maven Central with a throw-away key
         run: bin/release.sh rehearse "$RUNNER_TEMP/release"
-      # what the job 'publish' uploads; a dry run hands it over as well, so the handover is tested
+      # What the job 'publish' signs and uploads. A dry run tests this half of the handover, and
+      # ReleaseWorkflowTest holds the other half, which only a release runs, to the same name and path.
       - name: Hand the staged release to the job publish
         uses: actions/upload-artifact@v7
         with:
@@ -136,6 +147,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           VERSION: ${{ steps.version.outputs.version }}
           SOURCE: ${{ steps.source.outcome }}
+          APPROVAL: ${{ steps.approval.outcome }}
           ENGINE: ${{ steps.engine.outcome }}
           NOTES: ${{ steps.notes.outcome }}
           DEPENDENCIES: ${{ steps.dependencies.outcome }}
@@ -150,6 +162,7 @@ jobs:
             echo "$kind of \`${VERSION:-no version}\` ended with \`$RESULT\`."
             echo
             echo "- the documents name the version and the commit is on \`main\`: \`${SOURCE:-not checked}\`"
+            echo "- a reviewer has to approve the release: \`${APPROVAL:-not checked}\`"
             echo "- the engine pin is an engine release: \`${ENGINE:-not checked}\`"
             echo "- the tag carries the release's notes: \`${NOTES:-not checked}\`"
             echo "- no POM of the release names a snapshot: \`${DEPENDENCIES:-not checked}\`"
@@ -179,8 +192,9 @@ jobs:
     needs: build
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    # Maven Central took 11 to 31 minutes for the engine's Java client; 'upload' gives up after 50
-    timeout-minutes: 60
+    # Maven Central took 11 to 31 minutes for the engine's Java client. 'upload' waits 45 minutes for
+    # it and then says how to go on, which this limit must not cut off.
+    timeout-minutes: 75
     environment: release
     permissions:
       # creates the GitHub release
@@ -206,8 +220,14 @@ jobs:
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag
-          --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release/notes.md"
+        # a job which is run again may find the release it created before
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "The GitHub release $GITHUB_REF_NAME is there already."
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release/notes.md"
+          fi
       - name: Write the summary line
         if: always()
         env:

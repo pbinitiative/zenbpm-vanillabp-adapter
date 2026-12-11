@@ -2435,12 +2435,16 @@ and may only read, and `publish` uploads exactly those files. What is new:
   So `publish` signs the staged files with gpg, packs them with their checksums and uploads them with
   curl. It runs no Maven. The dry run does the same with a throw-away key and checks every signature,
   because the upload itself cannot be rehearsed.
-- The upload is one deployment, which Maven Central validates and then publishes as a whole. A job
-  which failed is run again as it is. Where Maven Central holds the version already, it uploads
-  nothing and goes on with the GitHub release.
+- The upload is one deployment, which Maven Central validates and then publishes as a whole, so a
+  job which failed can be run again. It asks the portal first. Where Maven Central holds the version
+  already, it uploads nothing and goes on with the GitHub release. The public files on
+  `repo1.maven.org` are no source for this: a "not found" stays in the cache there for many minutes
+  after the publication.
 - A person approves the upload. Maven Central never changes or deletes what it published. So `publish`
   waits for a reviewer of the environment `release`, which also holds the four secrets, and only the
-  repository's administrators may push a tag `v*`.
+  repository's administrators may push a tag `v*`. GitHub creates an environment which is missing
+  without any rule, and lets administrators pass the rules of a new one. So `bin/release.sh approval`
+  reads the rules before anything is built, and a release without a real approval does not start.
 - The documents name the release before it exists. `released.version` in the root POM is the
   version the README and the wiki's page `Home` tell an application to take, and
   `bin/release.sh source` refuses to release another one. So the commit a tag names describes the

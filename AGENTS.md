@@ -105,7 +105,8 @@ Their tests use the platform's test support, not VanillaBP's `test-utils`.
 The user documentation is the repository's wiki, and its pages are written in [`wiki/`](wiki), one
 file per page (decision 63 in the repository's DECISIONS.md). A change of behaviour changes the page
 which describes it, and the README section for contributors, in the same pull request. After the
-merge, the merged `wiki/` is copied into the wiki repository; never edit the wiki itself. A page
+merge, the merged `wiki/` is copied into the wiki repository, or after the release where `Home` names
+one which is not out yet (README, "Releasing"); never edit the wiki itself. A page
 links another page as `[Configuration](Configuration)` and the repository with a full address of
 `main`. Every sentence which promises behaviour names the test which holds it. `DocumentationTest`
 in `test-coverage-report/coverage-gate` fails on a test the README or a page names which does not

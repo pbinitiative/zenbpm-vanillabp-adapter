@@ -156,13 +156,25 @@ class ReleaseWorkflowTest {
                 "No Maven and so no plugin and no dependency may run where the signing key is.");
 
         final var waiting = Pattern
-                .compile("look < (\\d+); .*?CENTRAL_PAUSE:-(\\d+)", Pattern.DOTALL)
+                .compile("CENTRAL_PATIENCE:-(\\d+)")
                 .matcher(Files.readString(ROOT.resolve(SCRIPT)));
         assertTrue(waiting.find(), "bin/release.sh says how long 'upload' waits for Maven Central");
-        final var minutes = (Integer.parseInt(waiting.group(1)) * Integer.parseInt(waiting.group(2))) / 60;
-        assertTrue(minutes < (Integer) publish.get("timeout-minutes"), () -> """
-                'upload' waits up to %d minutes for Maven Central and then says how to go on, which the limit \
-                of the job 'publish' must not cut off.""".formatted(minutes));
+        // the upload itself may take ten minutes, and the steps around it a few more
+        final var minutes = (Integer.parseInt(waiting.group(1)) / 60) + 15;
+        assertTrue(minutes <= (Integer) publish.get("timeout-minutes"), () -> """
+                'upload' may need %d minutes before it gives up and says how to go on, which the limit of the \
+                job 'publish' must not cut off.""".formatted(minutes));
+    }
+
+    @Test
+    @DisplayName("The job publish fetches the staged release under the name and the path the job build hands it over")
+    void theHandoverHasTwoEqualEnds() {
+        final var handedOver = with("build", "actions/upload-artifact", "release");
+        final var fetched = with("publish", "actions/download-artifact", "release");
+        assertEquals(handedOver.get("path"), fetched.get("path"), """
+                No dry run runs the job 'publish', so nothing but this test sees that it looks for the \
+                staged release somewhere else.""");
+        assertEquals("${{ runner.temp }}/release", fetched.get("path"), "every step reads $RUNNER_TEMP/release");
     }
 
     @Test
@@ -176,18 +188,20 @@ class ReleaseWorkflowTest {
                 .toList();
         final var version = indexOf(runs, "%s version \"$TAG\"".formatted(SCRIPT));
         final var source = indexOf(runs, "%s source \"$VERSION\"".formatted(SCRIPT));
+        final var approval = indexOf(runs, "%s approval".formatted(SCRIPT));
         final var engine = indexOf(runs, "%s engine".formatted(SCRIPT));
         final var notes = indexOf(runs, "%s notes \"v$VERSION\" \"$RUNNER_TEMP/release/notes.md\"".formatted(SCRIPT));
         final var stage = indexOf(runs, "%s stage \"$VERSION\" \"$RUNNER_TEMP/release\"".formatted(SCRIPT));
         final var dependencies = indexOf(runs, "%s dependencies \"$RUNNER_TEMP/release\"".formatted(SCRIPT));
         final var rehearse = indexOf(runs, "%s rehearse \"$RUNNER_TEMP/release\"".formatted(SCRIPT));
         assertTrue(
-                (version < source) && (source < stage) && (version < engine) && (engine < stage) && (notes < stage) && (stage < dependencies) && (stage < rehearse),
+                (version < source) && (source < stage) && (approval < stage) && (version < engine) && (engine < stage) && (notes < stage) && (stage < dependencies) && (stage < rehearse),
                 () -> """
                         'build' reads the version, refuses another version than the documents', a commit which \
-                        is not on main and an engine which is no release, and reads the notes, before it \
+                        is not on main, an environment which asks for no approval and an engine which is no release, and reads the notes, before it \
                         builds and stages the release, and refuses a snapshot and rehearses the bundle after, \
-                        but runs %s.""".formatted(runs));
+                        but runs %s."""
+                        .formatted(runs));
 
         final var mayFail = new LinkedHashMap<String, Object>();
         final var hiding = new ArrayList<String>();
@@ -201,10 +215,11 @@ class ReleaseWorkflowTest {
                 hiding.add(String.valueOf(step.get("name")));
             }
         }
-        assertEquals(Map.of("source", ONLY_A_RELEASE_STOPS, "engine", ONLY_A_RELEASE_STOPS, "notes",
+        assertEquals(Map.of("source", ONLY_A_RELEASE_STOPS, "approval", ONLY_A_RELEASE_STOPS, "engine",
+                ONLY_A_RELEASE_STOPS, "notes",
                 ONLY_A_RELEASE_STOPS, "dependencies",
                 ONLY_A_RELEASE_STOPS), mayFail, """
-                        Only the four refusals may fail without failing 'build', and only in a dry run: a \
+                        Only the five refusals may fail without failing 'build', and only in a dry run: a \
                         pushed tag stops at each of them.""");
         assertEquals(List.of(), hiding, "These steps of 'build' let a failure pass with '||'.");
         assertTrue(steps("publish")
@@ -294,7 +309,7 @@ class ReleaseWorkflowTest {
         assertEquals(engineUnreleased, section.contains(UNRELEASED_ENGINE), () -> """
                 The README's section 'Releasing' says '%s' exactly while the root POM names no \
                 'zenbpm.version', the pin of an engine release. After a re-pin to an engine release, \
-                remove the reason from the README, and from the wiki's page 'Home'.""".formatted(UNRELEASED_ENGINE));
+                remove the reason from the README.""".formatted(UNRELEASED_ENGINE));
 
         final var vanillaBpSnapshot = Pattern
                 .compile("<(spi-for-java|adapter-platform)\\.version>[^<]*-SNAPSHOT</")
@@ -377,6 +392,25 @@ class ReleaseWorkflowTest {
                 .stream()
                 .map(step -> map(step, "a step of job '%s'".formatted(job)))
                 .toList();
+    }
+
+    /** The inputs of the one step of a job which runs an action for the artifact of that name. */
+    private static Map<String, Object> with(
+        final String job,
+        final String action,
+        final String artifact
+    ) {
+        final var inputs = steps(job)
+                .stream()
+                .filter(step -> String
+                        .valueOf(step.get("uses"))
+                        .startsWith("%s@".formatted(action)))
+                .map(step -> map(step.get("with"), "the inputs of a step of job '%s'".formatted(job)))
+                .filter(input -> artifact.equals(input.get("name")))
+                .toList();
+        assertEquals(1, inputs.size(), () -> "'%s' has to run %s for the artifact '%s' once."
+                .formatted(job, action, artifact));
+        return inputs.getFirst();
     }
 
     /** The command of every step of every job of a workflow. */

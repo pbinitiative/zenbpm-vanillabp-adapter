@@ -328,6 +328,21 @@ class DocumentationTest {
     }
 
     @Test
+    @DisplayName("The README's example of a snapshot names the one main publishes, and the examples run with the newest release")
+    void theOtherPlacesNameTheirVersion() {
+        final var root = read(ROOT.resolve("pom.xml"));
+        assertEquals(first(Pattern.compile("<revision>([^<]+)</revision>"), root), first(Pattern.compile(
+                "<version>([^<]+)</version>"),
+                section(read(ROOT.resolve("README.md")), "## Using the snapshots", "\n## ")),
+                "the README's section 'Using the snapshots'");
+        assertEquals(first(Pattern.compile("<released\\.version>([^<]+)</released\\.version>"), root), first(Pattern
+                .compile("-Dzenbpm-vanillabp-adapter\\.version=(\\d+\\.\\d+\\.\\d+)"),
+                read(ROOT.resolve(
+                        "examples/README.md"))),
+                "the command of examples/README.md which takes the released adapter");
+    }
+
+    @Test
     @DisplayName("The engine of the page Home leaves port 8080, where Spring Boot and Quarkus serve an application by default, to the application, and the minimal configuration reaches the engine where the command publishes it")
     void theEngineOfThePageHomeLeavesTheApplicationItsPort() {
         final var home = read(WIKI.resolve("Home.md"));

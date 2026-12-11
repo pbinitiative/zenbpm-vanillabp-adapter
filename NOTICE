@@ -35,4 +35,5 @@ enterprise licence): core/src/main/zenbpm/api.yaml and core/src/main/proto/zenbp
 first lines name the engine commit they were copied from. From the proto, the build generates the
 gRPC classes of the core jar and the Java sources of its sources jar. The Process Builders
 Initiative, which owns the engine, distributes these two copies and the generated code under the MIT
-License, here as in pbinitiative/zenbpm-java-client. Why is decision 76 in DECISIONS.md.
+License, here as in pbinitiative/zenbpm-java-client. The licence api.yaml names in its own text is
+the one of the engine. Why it is done this way is decision 76 in DECISIONS.md.

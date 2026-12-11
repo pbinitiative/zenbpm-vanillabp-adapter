@@ -31,13 +31,13 @@ import io.vanillabp.integration.test.utils.CoverageGate;
 import io.vanillabp.integration.test.utils.SuppressOutputExtension;
 
 /**
- * The README's section "What CI runs" says that no workflow of this repository needs a secret of
- * its own and that only the two publications may write with the workflow's token: the jobs of
- * <code>publish-snapshots.yaml</code> and the job <code>publish</code> of <code>release.yaml</code>,
- * each with exactly the permissions named here. This test holds every workflow to it, the ones
- * added later included: a pull request from a fork runs a workflow without the repository's
- * secrets, and a token which may write is one more thing a workflow running on a pull request could
- * misuse.
+ * The README's section "What CI runs" says that the workflows work with the workflow's token, that
+ * only the two publications may write with it, the jobs of <code>publish-snapshots.yaml</code> and
+ * the job <code>publish</code> of <code>release.yaml</code>, each with exactly the permissions named
+ * here, and that only the latter reads secrets of this repository's own. This test holds every
+ * workflow to it, the ones added later included: a pull request from a fork runs a workflow without
+ * the repository's secrets, and a token which may write is one more thing a workflow running on a
+ * pull request could misuse.
  */
 @ExtendWith(SuppressOutputExtension.class)
 class WorkflowPermissionsTest {
@@ -63,7 +63,10 @@ class WorkflowPermissionsTest {
     private static final Set<String> SECRETS_OF_A_RELEASE = Set.of("MAVEN_CENTRAL_TOKEN", "MAVEN_CENTRAL_USERNAME",
             "MAVEN_GPG_PASSPHRASE", "MAVEN_GPG_PRIVATE_KEY");
 
-    private static final Pattern SECRET = Pattern.compile("secrets\\.([A-Za-z0-9_]+)");
+    private static final Pattern SECRET = Pattern.compile("(?i)\\bsecrets\\s*\\.\\s*([a-z0-9_]+)");
+
+    /** Every secret at once, or one whose name is not written down. GitHub reads all of this in any case. */
+    private static final Pattern UNNAMED_SECRETS = Pattern.compile("(?i)\\bsecrets\\s*\\[|tojson\\(\\s*secrets");
 
     @Test
     @DisplayName("No workflow uses a secret but the workflow's token, except the job which publishes a release")
@@ -140,12 +143,14 @@ class WorkflowPermissionsTest {
         final Set<String> secrets
     ) {
         final var text = String.valueOf(content);
-        assertFalse(text.contains("secrets[") || text.contains("toJSON(secrets"),
+        assertFalse(UNNAMED_SECRETS
+                .matcher(text)
+                .find(),
                 () -> "%s reads secrets without naming each of them.".formatted(where));
         SECRET
                 .matcher(text)
                 .results()
-                .filter(secret -> !"GITHUB_TOKEN".equals(secret.group(1)))
+                .filter(secret -> !"GITHUB_TOKEN".equalsIgnoreCase(secret.group(1)))
                 .forEach(secret -> secrets.add("%s: %s".formatted(where, secret.group(1))));
     }
 
