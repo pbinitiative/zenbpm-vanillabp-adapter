@@ -119,6 +119,13 @@ jobs:
           java-version: 25.0.4+101.0.LTS
           distribution: temurin
           cache: maven
+          # A cache of its own, by the key these files give it. The jobs of one key share the cache
+          # of the one which ends first, and that is always this one, which builds the adapter
+          # without its tests. The full builds then lacked the test tools in every run, loaded them
+          # from Maven Central, and failed where it answered 429.
+          cache-dependency-path: |
+            pom.xml
+            examples/**/pom.xml
           settings-path: ${{ runner.temp }}/setup-java
       - name: Log in to the GitHub container registry
         uses: docker/login-action@v4
