@@ -12,7 +12,7 @@
   adapter are found under one group; the root package stays `org.pbinitiative.zenbpmadapter`),
   artifacts `zenbpm-vanillabp-adapter` (core), `zenbpm-vanillabp-adapter-spring-boot`,
   `zenbpm-vanillabp-adapter-quarkus`, `zenbpm-vanillabp-adapter-quarkus-deployment`,
-  `zenbpm-vanillabp-adapter-engine-test-support`; version `${revision}` = `2.0.0-SNAPSHOT`, Java 21,
+  `zenbpm-vanillabp-adapter-engine-test-support`; version `${revision}`, the next snapshot, Java 21,
   Spring Boot and Quarkus in the versions `adapter-platform-integration` imports (4.1.3 and
   3.40.1.2 at its release `2.0.0`). The VanillaBP platform artifacts (`io.vanillabp:*`, the release
   `2.0.0` since 2026-11-29) are read from Maven Central, which needs no login. Until then they were

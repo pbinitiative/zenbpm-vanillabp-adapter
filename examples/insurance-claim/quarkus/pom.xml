@@ -14,7 +14,7 @@
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <quarkus.version>3.40.1.2</quarkus.version>
-    <zenbpm-vanillabp-adapter.version>2.0.0-SNAPSHOT</zenbpm-vanillabp-adapter.version>
+    <zenbpm-vanillabp-adapter.version>2.0.1-SNAPSHOT</zenbpm-vanillabp-adapter.version>
     <vanillabp.version>2.0.0</vanillabp.version>
     <!-- the engine the integration test starts: the one the adapter is tested against -->
     <zenbpm.image>ghcr.io/pbinitiative/zenbpm@sha256:3a24330e5c842d16f5b5893179d94320c0d3a9f6b52335a06053106197203d0d</zenbpm.image>

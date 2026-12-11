@@ -1098,7 +1098,7 @@ GitHub Packages (`.github/workflows/publish-snapshots.yaml`), in the version the
 <dependency>
   <groupId>org.pbinitiative.zenbpm</groupId>
   <artifactId>zenbpm-vanillabp-adapter-spring-boot</artifactId>
-  <version>2.0.0-SNAPSHOT</version>
+  <version>2.0.1-SNAPSHOT</version>
 </dependency>
 ```
 
