@@ -85,7 +85,7 @@
     <!-- The version of every artifact, resolved into the published POMs by the flatten
          plugin. A plain 'mvn install' builds this snapshot; a release sets -Drevision from its
          tag (bin/release.sh). -->
-    <revision>2.0.0-SNAPSHOT</revision>
+    <revision>2.0.1-SNAPSHOT</revision>
     <!-- The release the README and the wiki's page Home tell an application to take, which
          DocumentationTest holds them to. 'bin/release.sh source' refuses to release any other
          version, so the documents of a release name that release, see decision 75 in the
