@@ -295,16 +295,19 @@ class DocumentationTest {
     }
 
     /**
-     * The adapter and VanillaBP have versions of their own: the adapter is a snapshot until its first
-     * release, and VanillaBP is the release the root POM builds against. A dependency of the page
-     * which named another version of VanillaBP would give an application two of them.
+     * The adapter and VanillaBP have versions of their own. The documents name the adapter's newest
+     * release, which the root POM keeps in <code>released.version</code> beside the snapshot it
+     * builds, and <code>bin/release.sh source</code> releases no other version, so they are right the
+     * moment a release is out. VanillaBP is the release the root POM builds against: a dependency of
+     * the page which named another one would give an application two of them.
      */
     @Test
-    @DisplayName("The page Home names the version this build publishes, the VanillaBP it is built against and the Java its classes are compiled for")
+    @DisplayName("The page Home and the README name the released version, the VanillaBP it is built against and the Java its classes are compiled for")
     void theHomePageNamesTheBuildsVersions() {
         final var home = read(WIKI.resolve("Home.md"));
         final var root = read(ROOT.resolve("pom.xml"));
-        final var revision = first(Pattern.compile("<revision>([^<]+)</revision>"), root);
+        final var released = first(Pattern.compile("<released\\.version>(\\d+\\.\\d+\\.\\d+)</released\\.version>"),
+                root);
         final var vanillaBp = first(Pattern.compile("<adapter-platform\\.version>([^<]+)</adapter-platform\\.version>"),
                 root);
         final var java = first(Pattern.compile("<version\\.java>([^<]+)</version\\.java>"), root);
@@ -317,8 +320,26 @@ class DocumentationTest {
                         .computeIfAbsent(dependency.group(1), groupId -> new TreeSet<>())
                         .add(dependency.group(2)));
 
-        assertEquals(Map.of("org.pbinitiative.zenbpm", Set.of(revision), "io.vanillabp", Set.of(vanillaBp)), versions);
+        assertEquals(Map.of("org.pbinitiative.zenbpm", Set.of(released), "io.vanillabp", Set.of(vanillaBp)), versions);
         assertEquals(java, first(Pattern.compile("needs Java (\\d+) or newer"), home));
+        assertTrue(section(read(ROOT.resolve("README.md")), "## Dependencies", "\n## ")
+                .contains("the newest release is `%s`".formatted(released)),
+                () -> "The README's section 'Dependencies' has to name the release %s.".formatted(released));
+    }
+
+    @Test
+    @DisplayName("The README's example of a snapshot names the one main publishes, and the examples run with the newest release")
+    void theOtherPlacesNameTheirVersion() {
+        final var root = read(ROOT.resolve("pom.xml"));
+        assertEquals(first(Pattern.compile("<revision>([^<]+)</revision>"), root), first(Pattern.compile(
+                "<version>([^<]+)</version>"),
+                section(read(ROOT.resolve("README.md")), "## Using the snapshots", "\n## ")),
+                "the README's section 'Using the snapshots'");
+        assertEquals(first(Pattern.compile("<released\\.version>([^<]+)</released\\.version>"), root), first(Pattern
+                .compile("-Dzenbpm-vanillabp-adapter\\.version=(\\d+\\.\\d+\\.\\d+)"),
+                read(ROOT.resolve(
+                        "examples/README.md"))),
+                "the command of examples/README.md which takes the released adapter");
     }
 
     @Test

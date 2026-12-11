@@ -2,6 +2,7 @@
 // the commit of the image ghcr.io/pbinitiative/zenbpm@sha256:3a24330e5c842d16f5b5893179d94320c0d3a9f6b52335a06053106197203d0d.
 // One deliberate edit: the option java_package below the go_package, which puts the generated
 // classes into this adapter's package. Everything else is as the engine wrote it.
+// This copy is under the MIT License, see NOTICE.
 edition = "2023";
 package grpc;
 

@@ -5,9 +5,9 @@
 #
 # Proves what publish-snapshots.yaml relies on, without GitHub and without credentials:
 #
-#   1. A green build deploys exactly the published files: the jar, the sources jar and the POM of
-#      the core, the Spring Boot module and the two Quarkus modules, and the parent's POM. No file
-#      missing, and nothing else, so nothing of the test, report or gate modules either.
+#   1. A green build deploys exactly the published files: the jar, the sources jar, the javadoc jar
+#      and the POM of the core, the Spring Boot module and the two Quarkus modules, and the parent's
+#      POM. No file missing, and nothing else, so nothing of the test, report or gate modules either.
 #   2. A red coverage gate deploys nothing at all, although every module before the gate built.
 #
 # Both runs work on a copy of the working tree (tracked and modified files) and deploy into a
@@ -38,9 +38,17 @@ deploy() {
     deploy) > "$log" 2>&1
 }
 
+# The snapshot version the root POM names, which is the one a deploy uploads.
+revision="$(sed -nE 's|^ *<revision>([^<]*-SNAPSHOT)</revision> *$|\1|p' "$root/pom.xml")"
+if [ -z "$revision" ]; then
+  echo "FAILED: the root POM's <revision> is no snapshot" >&2
+  exit 1
+fi
+release="${revision%-SNAPSHOT}"
+
 # The published files, with the snapshot timestamp of each upload replaced by SNAPSHOT. A library
-# module publishes its jar, its sources jar and its POM, the parent its POM alone.
-expected="$("$root/bin/published-artifacts.sh" 2.0.0-SNAPSHOT)"
+# module publishes its jar, its sources jar, its javadoc jar and its POM, the parent its POM alone.
+expected="$("$root/bin/published-artifacts.sh" "$revision")"
 
 # Every file a deploy wrote below the groupId, except what Maven adds to each upload itself
 # (maven-metadata.xml and the checksums), as <artifactId>/<file name> with the timestamp of the
@@ -51,7 +59,7 @@ published_files() {
   find "$repository" -type f \
     ! -name 'maven-metadata*' ! -name '*.md5' ! -name '*.sha1' ! -name '*.sha256' ! -name '*.sha512' \
     -printf '%P\n' |
-    sed -E 's#^([^/]+)/[^/]+/#\1/#; s#-2\.0\.0-[0-9]{8}\.[0-9]{6}-[0-9]+#-2.0.0-SNAPSHOT#' |
+    sed -E "s#^([^/]+)/[^/]+/#\1/#; s#-${release//./\\.}-[0-9]{8}\.[0-9]{6}-[0-9]+#-$revision#" |
     sort
 }
 
@@ -68,7 +76,7 @@ if [ "$deployed" != "$expected" ]; then
   diff <(echo "$expected") <(echo "$deployed") | sed -n 's/^< /    missing:    /p; s/^> /    unexpected: /p' >&2
   exit 1
 fi
-echo "    ok: $(echo "$deployed" | wc -l) files, the jar, sources jar and POM of four modules and the parent POM"
+echo "    ok: $(echo "$deployed" | wc -l) files, the jar, sources jar, javadoc jar and POM of four modules and the parent POM"
 
 echo "2/2 red coverage gate: deploys nothing"
 copy_working_tree "$work/red-source"

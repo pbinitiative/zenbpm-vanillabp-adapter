@@ -26,16 +26,15 @@ on 8103, `insurance-claim` on 8104 and `employee-onboarding` on 8105.
 
 - Java 21 or newer and Maven
 - Docker, for the engine
-- the adapter in your local Maven repository. Nothing is released yet, so either build it once in
-  the root of this repository:
+- the adapter in the version the examples name, which is the one of the branch or tag you checked
+  out. Build it once in the root of this repository:
 
   ```bash
   mvn -Dmaven.test.skip=true --projects spring-boot,quarkus/deployment --also-make install
   ```
 
-  or read the snapshots from the adapter's GitHub Packages, as the README section
-  [Using the snapshots](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/blob/main/README.md#using-the-snapshots)
-  says. VanillaBP itself is released and comes from Maven Central.
+  To build nothing, run an example with the released adapter from Maven Central instead: add
+  `-Dzenbpm-vanillabp-adapter.version=2.0.0` to its Maven command.
 
 ## The engine
 

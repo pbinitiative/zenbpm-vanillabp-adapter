@@ -1,8 +1,8 @@
 name: Publish snapshots
-# Every push to main publishes what was merged: the artifacts as 2.0.0-SNAPSHOT to this
-# repository's GitHub Packages, and both coverage reports to GitHub Pages, where the README's
-# badges read them. checks.yaml runs on the same push and answers whether main is green; this
-# workflow builds once more because its build is the one which uploads.
+# Every push to main publishes what was merged: the artifacts to this repository's GitHub Packages,
+# as the snapshot the root POM's 'revision' names, and both coverage reports to GitHub Pages, where
+# the README's badges read them. checks.yaml runs on the same push and answers whether main is
+# green; this workflow builds once more because its build is the one which uploads.
 "on":
   push:
     branches:

@@ -335,6 +335,12 @@ Java file gets one naming its origin, that it was adapted, and
 `SPDX-License-Identifier: MIT`. Which is which is decided when the file is created and never
 changed afterwards, because the origin of a file is a fact and not a preference.
 
+*Added on 2026-12-11, before the first release: the published POMs name the MIT License as their one
+`<license>`, and its `<comments>` say that the adapted files keep the Apache License 2.0. Maven reads
+several entries as licences a user may choose between, which would be wrong for an adapted file. A
+tool which reads only the names sees MIT alone; every published jar carries both licence texts and
+the `NOTICE`.*
+
 ### 18. The pinned copies are checked against the engine's files of the pinned commit
 
 Supersedes the last sentence of decision 3. The copies of `api.yaml` and `zenbpm.proto` name the
@@ -2041,6 +2047,10 @@ GitHub CLI and Maven; `ReleaseWorkflowTest` holds the workflow to the README's s
 No other workflow publishes a release: `publish-snapshots.yaml` deploys the root POM's `revision`
 as it stands, and `ReleaseWorkflowTest` keeps that a snapshot.
 
+*Superseded by decision 75 before anything was released: releases go to Maven Central. What this
+entry says about the tag, the staged files, the dry run and the one job which may write still
+holds.*
+
 ### 66. A release names an engine release, which the pin records in `zenbpm.version`, with the image still pinned by its digest
 
 Decided by the implementation pipeline in place of the maintainers, as their policy for the
@@ -2412,3 +2422,58 @@ slowly. An INFO says so once until a look reaches its end. Before, such a look g
 one happened to be free. And the engine pages by position. A look which waits between two pages may
 pass over user tasks, because the ones before them left the state meanwhile; the next look tells
 them.
+
+### 75. A release goes to Maven Central, and only there
+
+Decision 65 sent releases to this repository's GitHub Packages, because the organisation's namespace
+on Maven Central and a signing key seemed to be missing. They are not: the engine's Java client is
+released there under the same groupId `org.pbinitiative.zenbpm`. GitHub Packages asks every user for a
+token, even to read a public package, and a build which looks there first asks it for every other
+dependency too. VanillaBP comes from Maven Central as well. So an application needs nothing but the
+dependency. GitHub Packages keeps the snapshots of `main` and gets no release, because two places
+would have to be kept the same.
+
+What decision 65 says about the way there stays: a tag starts it, `build` tests and stages the files
+and may only read, and `publish` uploads exactly those files. What is new:
+
+- `bin/release.sh` makes the bundle, and the Central plugin of Maven does not. The plugin would
+  sign and upload inside a build, with the key within reach of every plugin and test of that build.
+  So `publish` signs the staged files with gpg, packs them with their checksums and uploads them with
+  curl. It runs no Maven. The dry run does the same with a throw-away key and checks every signature,
+  because the upload itself cannot be rehearsed.
+- The upload is one deployment, which Maven Central validates and then publishes as a whole, so a
+  job which failed can be run again. It asks the portal first. Where Maven Central holds the version
+  already, it uploads nothing and goes on with the GitHub release. The public files on
+  `repo1.maven.org` are no source for this: a "not found" stays in the cache there for many minutes
+  after the publication.
+- A person approves the upload. Maven Central never changes or deletes what it published. So
+  `publish` waits for a reviewer of the environment `release`, and only the repository's
+  administrators may push a tag `v*`. The signing key and the token are secrets of the organisation,
+  as the maintainers decided: the approval guards this workflow, and whoever may push a branch is
+  trusted with the key. GitHub creates an environment which is missing without any rule, and lets
+  administrators pass the rules of a new one. So `bin/release.sh approval` reads the rules before
+  anything is built, and a release without a real approval does not start.
+- The documents name the release before it exists. `released.version` in the root POM is the
+  version the README and the wiki's page `Home` tell an application to take, and
+  `bin/release.sh source` refuses to release another one. So the commit a tag names describes the
+  release it is, and nobody has to remember the documents afterwards. Between the merge and the
+  release the README on `main` names a version which is not there yet. The same command refuses a
+  commit which is not on `main`.
+
+Every build attaches a javadoc jar now, which Maven Central asks for, so the snapshots carry one too.
+It asks every POM for a name, a description, an address, a licence, a developer and the source
+repository as well (https://central.sonatype.org/publish/requirements/), which `PublishedPomsTest`
+checks in every build.
+The root POM names no repository for releases, so a `mvn deploy` of a release version fails.
+
+### 76. The copies of the engine's interface files, and the code generated from them, are MIT
+
+`core/src/main/zenbpm/api.yaml` and `core/src/main/proto/zenbpm.proto` are copied from the engine,
+whose default licence is the AGPL-3.0-or-later or an enterprise licence. The core jar ships the
+classes generated from the proto. An application which links them must not have to ask whether the
+AGPL reaches it. The Process Builders Initiative owns the engine and may license its files as it
+likes. It already distributes the same two files, and the code generated from them, under the MIT
+License in `pbinitiative/zenbpm-java-client`, on Maven Central. The same holds here: the two copies
+and the generated code are MIT, confirmed by the maintainers on 2026-12-11. `NOTICE` says so, and it
+travels in every published jar. The engine itself is not affected: the adapter talks to it over the
+network and ships no other part of it.

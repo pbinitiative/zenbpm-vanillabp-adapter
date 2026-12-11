@@ -2,6 +2,7 @@
 
 [![Checks](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/actions/workflows/checks.yaml/badge.svg?branch=main)](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/actions/workflows/checks.yaml)
 [![Nightly](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/actions/workflows/nightly.yaml/badge.svg?branch=main)](https://github.com/pbinitiative/zenbpm-vanillabp-adapter/actions/workflows/nightly.yaml)
+[![Maven Central](https://img.shields.io/maven-central/v/org.pbinitiative.zenbpm/zenbpm-vanillabp-adapter?label=Maven%20Central)](https://central.sonatype.com/artifact/org.pbinitiative.zenbpm/zenbpm-vanillabp-adapter)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Coverage Spring Boot](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fpbinitiative.github.io%2Fzenbpm-vanillabp-adapter%2Fspring-boot-report%2Findex.html&search=Total%3C%2Ftd%3E%3Ctd%20class%3D%22bar%22%3E%5B%5E%3C%5D%2A%3C%2Ftd%3E%3Ctd%20class%3D%22ctr2%22%3E%28%5B%5E%3C%5D%2B%29%3C&replace=%241&label=Coverage%20Spring%20Boot&color=green&cacheSeconds=60)](https://pbinitiative.github.io/zenbpm-vanillabp-adapter/spring-boot-report/index.html)
 [![Coverage Quarkus](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fpbinitiative.github.io%2Fzenbpm-vanillabp-adapter%2Fquarkus-report%2Findex.html&search=Total%3C%2Ftd%3E%3Ctd%20class%3D%22bar%22%3E%5B%5E%3C%5D%2A%3C%2Ftd%3E%3Ctd%20class%3D%22ctr2%22%3E%28%5B%5E%3C%5D%2B%29%3C&replace=%241&label=Coverage%20Quarkus&color=green&cacheSeconds=60)](https://pbinitiative.github.io/zenbpm-vanillabp-adapter/quarkus-report/index.html)
@@ -19,15 +20,16 @@ documented in the [VanillaBP wiki](https://github.com/vanillabp/adapter-platform
 
 ## Status
 
-**Feature-complete against the VanillaBP 2 adapter SPI, and not released yet.** On Spring Boot and
+**Feature-complete against the VanillaBP 2 adapter SPI.** On Spring Boot and
 on Quarkus the adapter deploys each workflow module's BPMN and DMN files to a ZenBPM engine, starts
 workflows through VanillaBP's two-phase start, also by a message, runs `@WorkflowTask` methods for
 the jobs the engine hands out over its job stream, completes and cancels the tasks and the user
 tasks the application left open, tells the application about user tasks, correlates messages, pushes
 a changed aggregate, reports the start and the end of a workflow, answers every probe of the
 platform and the viewer/history API, and runs in a native image. Each of these is described under
-[Behavior](#behavior) and [Native image](#native-image), with the tests which hold it. The snapshots
-of `main` are published, see [Using the snapshots](#using-the-snapshots); no version is released.
+[Behavior](#behavior) and [Native image](#native-image), with the tests which hold it. The releases
+are on Maven Central, see [Dependencies](#dependencies), and the snapshots of `main` on GitHub
+Packages, see [Using the snapshots](#using-the-snapshots).
 
 What the engine cannot do, and how the adapter answers it, is under
 [Known deviations](#known-deviations). The adapter is tested against exactly one build of the
@@ -117,14 +119,17 @@ cannot be released.
 
 ## Dependencies
 
-All artifacts have the groupId `org.pbinitiative.zenbpm`. Until the first release they are
-`2.0.0-SNAPSHOT`, published as the section [Using the snapshots](#using-the-snapshots) says.
+All artifacts have the groupId `org.pbinitiative.zenbpm` and come from Maven Central, where
+the newest release is `2.0.0`. Maven and Gradle read them from there without a login or a repository
+of their own. What `main` holds before it is released is published as the section
+[Using the snapshots](#using-the-snapshots) says.
 
 On Spring Boot an application adds `zenbpm-vanillabp-adapter-spring-boot`, which brings the
 platform-neutral core and VanillaBP's Spring Boot integration with it
 (`DocumentationTest#theSpringBootDependencyBringsThePlatform`). On Quarkus it adds the extension
 `zenbpm-vanillabp-adapter-quarkus` beside VanillaBP's `io.vanillabp:vanillabp-quarkus-integration`.
-The wiki's page `Home` shows both.
+The wiki's page `Home` shows both. Both documents name the version `released.version` of the root
+POM holds (`DocumentationTest#theHomePageNamesTheBuildsVersions`).
 
 ## Modules
 
@@ -1084,8 +1089,10 @@ the section [Supported engine version](#supported-engine-version) says. Until th
 
 ## Using the snapshots
 
-Every push to `main` publishes the artifacts as `2.0.0-SNAPSHOT` to this repository's GitHub
-Packages (`.github/workflows/publish-snapshots.yaml`), for example:
+An application takes a release, see [Dependencies](#dependencies). Whoever wants to try what is merged
+but not released takes a snapshot. Every push to `main` publishes the artifacts to this repository's
+GitHub Packages (`.github/workflows/publish-snapshots.yaml`), in the version the root POM's
+`revision` names, for example:
 
 ```xml
 <dependency>
@@ -1132,10 +1139,10 @@ token to its Maven `settings.xml`:
 </settings>
 ```
 
-Releases stay switched off for this repository on purpose. A repository of the settings is asked
-before Maven Central, so without it every release dependency is first looked up in GitHub Packages
-and refused: measured on 2026-10-06, resolving this adapter from an empty local repository took six
-minutes with 1,317 such refusals, and one minute without them.
+Releases stay switched off for this repository on purpose: it holds none. A repository of the
+settings is asked before Maven Central, so without it every release dependency is first looked up in
+GitHub Packages and refused: measured on 2026-10-06, resolving this adapter from an empty local
+repository took six minutes with 1,317 such refusals, and one minute without them.
 
 The adapter depends on VanillaBP's release `2.0.0`, which Maven Central holds. So a consumer adds
 no repository for VanillaBP, and the adapter's published POMs name none
@@ -1143,11 +1150,12 @@ no repository for VanillaBP, and the adapter's published POMs name none
 
 ## What CI runs
 
-No workflow of this repository needs a secret of its own: each works with the workflow's
-`GITHUB_TOKEN`, and only the two publications may write with it: the jobs of
-`publish-snapshots.yaml`, and the job `publish` of `release.yaml`, which runs for a pushed tag only
-(see [Releasing](#releasing)). `WorkflowPermissionsTest` in `test-coverage-report/coverage-gate`
-holds every workflow to this and names the permissions each of those jobs may ask for.
+The workflows work with the workflow's `GITHUB_TOKEN`, and only the two publications may write with
+it: the jobs of `publish-snapshots.yaml`, and the job `publish` of `release.yaml`, which runs for a
+pushed tag only (see [Releasing](#releasing)). That job is also the only one which reads other
+secrets, the signing key and the token of Maven Central. `WorkflowPermissionsTest` in
+`test-coverage-report/coverage-gate` holds every workflow to this, and names the permissions and the
+secrets each of those jobs may ask for.
 
 **Every pull request and every push to `main`** run `.github/workflows/checks.yaml`: one
 `mvn install`, which is Spotless, compile, javadoc, the tests, both coverage reports and the gate.
@@ -1307,44 +1315,91 @@ build, and `EnginePinTest#theBlueprintsEngineIsThePin` holds the engine script t
 
 ## Releasing
 
-No version of the adapter is released yet. The first release is the maintainers' step, and what it
-needs is listed at the end of this section. `.github/workflows/release.yaml` is the only way a release
-is published, to this repository's GitHub Packages (decision 65 in [`DECISIONS.md`](./DECISIONS.md)).
+`.github/workflows/release.yaml` is the only way a version of the adapter is released, to Maven
+Central (decision 75 in [`DECISIONS.md`](./DECISIONS.md)). What Maven Central published stays as it
+is: no version can be changed, replaced or taken back.
+
+### The steps of a release
+
+Before the first release, the settings of the repository have to be there, see
+[What the repository's settings hold](#what-the-repositorys-settings-hold).
+
+1. A pull request sets `released.version` of the root POM to the version to release, for example
+   `2.0.0`. `DocumentationTest` then asks for that version in the section
+   [Dependencies](#dependencies), on the wiki's page `Home` in `wiki/` and in
+   [`examples/README.md`](examples/README.md). Where an application has to change something,
+   `UPGRADE.md` gets its entry. The engine pin and the VanillaBP versions of the root POM are
+   releases.
+2. On `main`, the workflow `Nightly` is dispatched, because only it tests the native image and the
+   blueprints: `gh workflow run nightly.yaml`. Its jobs `pinned-engine`, `native-image` and
+   `blueprints` have to be green.
+3. On `main`, the dry run is dispatched: `gh workflow run release.yaml`. It rehearses
+   `released.version`. Its summary shows no refusal but the missing tag, and names the commit it
+   built.
+4. An annotated tag with the release's notes as its message is pushed on exactly that commit:
+
+   ```bash
+   git fetch origin
+   git tag -a v2.0.0 --cleanup=verbatim -F notes.md <commit>
+   git push origin v2.0.0
+   ```
+
+   Name the commit, because a tag releases with the workflow of the commit it points at. A commit
+   from before decision 75 would still release to GitHub Packages, and without an approval.
+   `--cleanup=verbatim` keeps the headings of the notes, which Git takes for comments and drops
+   otherwise.
+
+5. Once the job `build` is green, a reviewer of the environment `release` approves the job `publish`
+   on the run's page, within the seven days GitHub keeps what `build` staged. This is the last moment
+   to stop the release.
+
+6. The pages of `wiki/` are published to the wiki, see [The wiki](#the-wiki). They wait for this step,
+   because `Home` names the new version.
+
+7. A pull request sets `revision` of the root POM to the next snapshot, for example `2.0.1-SNAPSHOT`.
+   `ExamplesTest` and `DocumentationTest` then ask for it in the POMs of [`examples/`](examples) and
+   in the section [Using the snapshots](#using-the-snapshots).
+
+### What the workflow does
 
 **A pushed tag** `v<major>.<minor>.<patch>`, for example `v2.0.0`, runs the job `build`, which
 
 1. reads the version from the tag, `v2.0.0` gives `2.0.0`, and refuses a tag of another form;
-2. refuses an engine pin which is no engine release: `zenbpm.version` of the root POM has to name a
+2. refuses a version other than `released.version` of the root POM, the one the documents name, and a
+   commit which is not on `main`;
+3. refuses an environment `release` which is missing, names no reviewer, lets an administrator pass
+   without one, or is open to branches;
+4. refuses an engine pin which is no engine release: `zenbpm.version` of the root POM has to name a
    release tag of the engine, `zenbpm.commit` the commit that tag points at, and `zenbpm.image` the
    digest of the tag's image, as the section [Supported engine version](#supported-engine-version)
    says (decision 66 in [`DECISIONS.md`](./DECISIONS.md));
-3. reads the release's notes from the message of the annotated tag on GitHub, and refuses a
+5. reads the release's notes from the message of the annotated tag on GitHub, and refuses a
    lightweight tag or an empty message;
-4. builds that version with `-Drevision`, with every test, the integration tests in Docker and the
+6. builds that version with `-Drevision`, with every test, the integration tests in Docker and the
    coverage gate, deploys it into a local directory only, and checks that exactly the published files
-   arrived: the jar, the sources jar and the POM of the core, `spring-boot`, `quarkus` and
-   `quarkus-deployment`, and the parent's POM;
-5. refuses a POM of the release which names a snapshot;
-6. uploads the staged files into another local directory with the command the release uploads with,
-   and compares what arrived with what was staged.
+   arrived: the jar, the sources jar, the javadoc jar and the POM of the core, `spring-boot`,
+   `quarkus` and `quarkus-deployment`, and the parent's POM;
+7. refuses a POM of the release which names a snapshot;
+8. signs the staged files with a throw-away key, packs them with their checksums as the release does,
+   and compares the bundle with what was staged.
 
-Each of these steps stops a release before anything is published. Then the job `publish`, the only
-job which may write (`contents: write` and `packages: write`), uploads exactly the files `build`
-staged and tested to this repository's GitHub Packages, with Maven's `deploy:deploy-file` and the
-workflow's token, and creates the GitHub release with the tag's message as its notes.
+Each of these steps stops a release before anything is published. Then the job `publish` waits for
+the approval of the environment `release`. It is the only job which may write (`contents: write`) and
+the only one which reads the signing key and the token of Maven Central. It signs exactly the files
+`build` staged and tested, uploads them as one bundle, waits until Maven Central published it, and
+creates the GitHub release with the tag's message as its notes. It runs no Maven, so no plugin and no
+dependency ever runs where the key is.
 
-**Every other run is a dry run**, which publishes nothing: a dispatch on `main`, from the Actions tab
-or with `gh workflow run release.yaml` (`-f tag=v2.0.0` rehearses that tag), and a pull request which
-changes `.github/workflows/release.yaml`, `.github/workflows/settings.xml`, `bin/release.sh` or
-`bin/published-artifacts.sh`. Without a tag it rehearses the version the root POM's `revision` leads
-to. It runs every step of `build`, writes each refusal into the run's summary instead of stopping, and
-goes on, so its summary shows what a release of that commit would meet. Today a release would be
-refused for one reason: the tag does not exist. An engine pin which is no engine release and a POM
-which names a snapshot of VanillaBP would be refused as well. The root POM names a release of
-the engine and one of VanillaBP, so neither reason holds today.
-`ReleaseWorkflowTest#theReadmeNamesTodaysRefusalsWhileTheyHold` holds this paragraph to the root
-POM: it names the engine pin as a reason exactly while the root POM gives it, and the same for a
-snapshot of VanillaBP.
+**Every other run is a dry run**, which publishes nothing: a dispatch on `main`, from the Actions
+tab or with `gh workflow run release.yaml`, and a pull request which changes
+`.github/workflows/release.yaml`, `bin/release.sh` or `bin/published-artifacts.sh`. It rehearses
+`released.version` of the root POM. `-f tag=v2.0.0` rehearses the version and the notes of that tag
+instead, always with the code of the branch it is dispatched on. It runs every step of `build`,
+writes each refusal into the run's summary instead of stopping, and goes on, so its summary shows
+what a release of that commit would meet. Before a release the missing tag is among them, and on a
+pull request also the commit, which is not on `main`.
+`ReleaseWorkflowTest#theReadmeNamesTodaysRefusalsWhileTheyHold` fails where the root POM names an
+engine or a VanillaBP which is no release and this section does not say so.
 A pull request which changes only the root POM's publication settings (`distributionManagement`,
 `deployAtEnd`, the flatten plugin) does not run the dry run, because nearly every update of a
 dependency changes the root POM too; such a change is rehearsed by a dispatch of its branch,
@@ -1352,35 +1407,47 @@ dependency changes the root POM too; such a change is rehearsed by a dispatch of
 
 `bin/release.sh` holds the steps, one command each, and a person runs them the same way, for example
 `bin/release.sh engine`. `ReleaseScriptTest` in `test-coverage-report/coverage-gate` runs every
-command against stand-ins for git, curl, the GitHub CLI and Maven, and checks that a pin on a build
-of the engine's `main` is refused (`ReleaseScriptTest#aPinOnTheEnginesMainIsRefused`).
+command against stand-ins for git, curl, the GitHub CLI and Maven, and checks for example that a pin
+on a build of the engine's `main` is refused (`ReleaseScriptTest#aPinOnTheEnginesMainIsRefused`).
 `ReleaseWorkflowTest` holds the workflow to this section: its triggers, the refusals before the
 build which stop a release and not a dry run, the job `publish` as the only one which uploads and
-only for a pushed tag, no other workflow which publishes a release, and the root POM's `revision`,
-which has to stay a snapshot, because `publish-snapshots.yaml` deploys it as it stands. Every job
-writes into the run's summary.
+only for a pushed tag, its environment, no other workflow which publishes a release, and the root
+POM's `revision`, which has to stay a snapshot, because `publish-snapshots.yaml` deploys it as it
+stands. Every job writes into the run's summary.
 
-VanillaBP released `spi-for-java` and `adapter-platform-integration` `2.0.0` on Maven Central, and
-`spi-for-java.version` and `adapter-platform.version` of the root POM name that release. The engine
-pin is an engine release as well. What the first release still needs, all of it the maintainers':
+### What the repository's settings hold
 
-1. The README's sections [Dependencies](#dependencies), [Using the snapshots](#using-the-snapshots)
-   and this one, and the wiki's page `Home` in `wiki/`, name `2.0.0` instead of `2.0.0-SNAPSHOT` and
-   "not released yet".
-2. A dispatch of the dry run on `main` shows no refusal but the missing tag.
-3. An annotated tag `v2.0.0` with the release's notes is pushed on a commit of `main`. The workflow
-   releases the commit of any tag `v*`, so a tag ruleset which lets only maintainers create `v*`
-   tags, and an environment with required reviewers for the job `publish`, are recommended; both
-   are settings of the repository. `UPGRADE.md` already says that there is nothing to upgrade from.
+- The environment `release`, with at least one required reviewer, open to tags `v*` only, and with
+  "Allow administrators to bypass configured protection rules" switched off, which GitHub switches on
+  by default. `bin/release.sh approval` checks all of this, and a release refuses to start without it.
+- The secrets `MAVEN_GPG_PRIVATE_KEY`, the armored signing key, `MAVEN_GPG_PASSPHRASE`, and
+  `MAVEN_CENTRAL_USERNAME` with `MAVEN_CENTRAL_TOKEN`, a user token of Maven Central's portal which
+  may publish `org.pbinitiative.zenbpm`. They are secrets of the organisation, shared with this
+  repository. So the approval guards the release workflow and not the secrets: a workflow on any
+  branch here can read them, and whoever may push a branch is trusted with them. The maintainers
+  decided it that way. A secret of the same name in the environment `release` would take precedence.
+- A ruleset for the tags `v*`, which lets only the administrators of the repository create, move or
+  delete one.
 
-If the job `publish` fails after it uploaded a part of the release, running it again cannot
-upload that version once more, because GitHub Packages does not replace a version of a package it
-holds. Delete the versions the failed run uploaded in the repository's Packages and run the job
-again. Where only the GitHub release is missing, create it by hand from the run's artifact
-`release`, which holds the notes: `gh release create v2.0.0 --verify-tag --notes-file notes.md`.
+### Where a release fails
 
-Publishing to Maven Central as well needs the organisation's namespace and signing secrets there,
-and is left open (decision 65).
+To stop a release, reject the job `publish` on the run's page, and then delete the tag.
+
+Where `build` fails, nothing was published. After a test which failed by chance, or where GitHub or
+the engine's registry gave no answer, run the failed job again. After any other refusal, delete the
+tag, fix the reason on `main`, and tag again.
+
+Where `publish` fails, its log and its summary say why. Maven Central publishes a bundle as a whole
+or not at all, so nothing has to be cleaned up.
+
+- A refused secret is corrected in the organisation, and the failed job is run again.
+- Where Maven Central refuses the bundle for what it holds, the fix needs a new commit: delete the
+  tag, merge the fix, and tag again.
+- Where Maven Central gave no answer to the upload, or was not done in time, look at
+  [its list of deployments](https://central.sonatype.com/publishing/deployments) first. Run the failed
+  job again once the deployment is published or failed. A version Maven Central holds already is not
+  uploaded a second time, and the job goes on with the GitHub release.
+- After seven days what `build` staged is gone. Then run all jobs of the run again.
 
 ## Test coverage
 
@@ -1421,12 +1488,12 @@ deferred until the gate, the last module, has passed, and each coverage badge's 
 report this build wrote.
 
 `bin/check-deploy-safety.sh` proves the deferred deploy itself, without GitHub: it deploys a copy of
-the working tree into a local directory (exactly the jar, sources jar and POM of the core,
-`spring-boot`, `quarkus` and `quarkus-deployment` and the parent's POM have to arrive, no file
-missing and none more), then adds an untested method to the copy, raises both coverage thresholds
-to 100 % so that this method alone turns the gate red, and checks that the red gate leaves the
-directory empty. It installs nothing into the local Maven repository. Run it
-after changing anything about deploying, the module order or the gate.
+the working tree into a local directory (exactly the jar, sources jar, javadoc jar and POM of the
+core, `spring-boot`, `quarkus` and `quarkus-deployment` and the parent's POM have to arrive, no file
+missing and none more), then adds an untested method to the copy, raises both coverage thresholds to
+100 % so that this method alone turns the gate red, and checks that the red gate leaves the
+directory empty. It installs nothing into the local Maven repository. Run it after changing anything
+about deploying, the module order or the gate.
 
 The gate reports what it measured on every run, green ones included. The angle brackets stand for
 the numbers of the run:
@@ -1448,9 +1515,10 @@ The pages of the [wiki](https://github.com/pbinitiative/zenbpm-vanillabp-adapter
 in this repository, one file per page in [`wiki/`](wiki), named as the wiki names the page, and they
 are reviewed and checked in a pull request like code (decision 63 in
 [`DECISIONS.md`](./DECISIONS.md)). After the merge, whoever merged copies exactly the merged `wiki/`
-into the wiki repository, `pbinitiative/zenbpm-vanillabp-adapter.wiki`, and pushes it; today that is
-a step of the implementation pipeline after each merge. Nothing is written on the wiki directly,
-because the next copy overwrites it.
+into the wiki repository, `pbinitiative/zenbpm-vanillabp-adapter.wiki`, and pushes it. While the
+page `Home` names a release which is not out yet, the copy waits for it, see
+[Releasing](#releasing). Nothing is written on the wiki directly, because the next copy overwrites
+it.
 
 A page links another one in the wiki's form, `[Configuration](Configuration)`, and the repository
 with a full address of `main`. `DocumentationTest` in `test-coverage-report/coverage-gate` reads this
@@ -1532,12 +1600,11 @@ class, from the platform's
 [`adapter-platform-integration`](https://github.com/vanillabp/adapter-platform-integration), which
 are licensed under the Apache License, Version 2.0. Those files keep that licence: each carries a
 header naming its origin and `SPDX-License-Identifier: Apache-2.0`, the licence text is in
-[`LICENSE-APACHE-2.0`](./LICENSE-APACHE-2.0), and [`NOTICE`](./NOTICE) names the origins. Every
-other file is MIT, with one exception that is still open. Decision 17 in
-[`DECISIONS.md`](./DECISIONS.md) says why.
+[`LICENSE-APACHE-2.0`](./LICENSE-APACHE-2.0), and [`NOTICE`](./NOTICE) names the origins. The BPMN
+models below `blueprints-overlay/variants/` come from the VanillaBP blueprints and are Apache 2.0 as
+well. Every other file is MIT. Decision 17 in [`DECISIONS.md`](./DECISIONS.md) says why.
 
-The exception: `core/src/main/zenbpm/api.yaml` and `core/src/main/proto/zenbpm.proto` are copies of
-files of the ZenBPM engine, which is licensed under the AGPL-3.0-or-later and an enterprise licence.
-The core jar ships classes generated from the proto, and its sources jar their Java sources. Under
-which licence these copies and the generated code travel is not settled yet; [`NOTICE`](./NOTICE)
-says so, and the ZenBPM maintainers decide it.
+`core/src/main/zenbpm/api.yaml` and `core/src/main/proto/zenbpm.proto` are copies of files of the
+ZenBPM engine. The engine itself is licensed under the AGPL-3.0-or-later and an enterprise licence.
+These two copies, and the classes generated from the proto which the core jar ships, are MIT like the
+rest of this repository (decision 76 in [`DECISIONS.md`](./DECISIONS.md)).

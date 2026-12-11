@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.vanillabp.integration.test.utils.CoverageGate;
@@ -34,10 +36,13 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * <code>bin/release.sh</code> runs the steps of <code>.github/workflows/release.yaml</code>, and
  * nothing runs its refusals before the first tag is pushed, which is the one run that must not get
  * them wrong. This test runs each command against stand-ins for git, curl, the GitHub CLI and Maven,
- * which answer as GitHub, the engine's registry and a build would, and holds the script to what the
- * README's section "Releasing" says: which tag releases which version, that a release refuses an
- * engine pin which is no engine release, a tag without notes and a POM naming a snapshot, that the
- * build stages exactly the published files, and that the upload carries them unchanged.
+ * which answer as GitHub, the engine's registry, Maven Central and a build would, and holds the
+ * script to what the README's section "Releasing" says: which tag releases which version, that a
+ * release refuses a version the documents do not name, a commit which is not on <code>main</code>, an
+ * environment which asks for no approval, an engine pin which is no engine release, a tag without notes and a POM naming a snapshot, that
+ * the build stages exactly the published files, that the bundle carries them unchanged with
+ * signatures and checksums which fit, and what the upload makes of every answer of Maven Central.
+ * The signatures are made and checked by gpg itself, with keys which live as long as a test.
  */
 @ExtendWith(SuppressOutputExtension.class)
 class ReleaseScriptTest {
@@ -49,6 +54,13 @@ class ReleaseScriptTest {
     private static final String RELEASED_DIGEST = "sha256:295ca2a270b747615aff5f7fee193224df418f8a7aa55e606cd47ee152c23157";
 
     private static final String RELEASED_IMAGE = "ghcr.io/pbinitiative/zenbpm@%s".formatted(RELEASED_DIGEST);
+
+    private static final String COMMIT = "653615d8d1a8b81ca33eebc3e3a433b272bb8ffc";
+
+    private static final String DEPLOYMENT = "28570f16-da32-4c14-bd2e-c1acc0782365";
+
+    private static final Map<String, String> CENTRAL_TOKEN = Map.of("MAVEN_CENTRAL_USERNAME", "somebody",
+            "MAVEN_CENTRAL_TOKEN", "a-secret");
 
     private static final String FIX = "as the README's section 'Supported engine version' says";
 
@@ -67,13 +79,13 @@ class ReleaseScriptTest {
     }
 
     @Test
-    @DisplayName("A tag v<major>.<minor>.<patch> releases its version, and no tag the one the root POM's revision leads to")
+    @DisplayName("A tag v<major>.<minor>.<patch> releases its version, and no tag the one the documents name")
     void theVersionIsTheTagWithoutItsV() {
         assertEquals(new Run(0, "2.0.0\n"), release(Map.of(), "version", "v2.0.0"));
         assertEquals(new Run(0, "12.30.4\n"), release(Map.of(), "version", "v12.30.4"));
 
         write(adapter.resolve("pom.xml"),
-                "<project>\n  <properties>\n    <revision>3.1.0-SNAPSHOT</revision>\n  </properties>\n</project>\n");
+                "<project>\n  <properties>\n    <revision>3.0.1-SNAPSHOT</revision>\n    <released.version>3.1.0</released.version>\n  </properties>\n</project>\n");
         assertEquals(new Run(0, "3.1.0\n"), release(Map.of(), "version"));
     }
 
@@ -91,6 +103,86 @@ class ReleaseScriptTest {
                 .contains("A release tag reads v<major>.<minor>.<patch>, for example v2.0.0, but this one is '%s'."
                         .formatted(tag)),
                 run.output());
+    }
+
+    @Test
+    @DisplayName("A commit of main is released as the version the documents name")
+    void aCommitOfMainIsReleasedAsTheVersionOfTheDocuments() {
+        final var released = releasedVersion();
+        for (final var status : List.of("identical", "behind")) {
+            assertEquals(
+                    new Run(0, "The documents name %s as the release, and the commit %s is on main.\n".formatted(
+                            released,
+                            COMMIT)),
+                    release(Map.of("COMPARED", status), "source", released));
+        }
+        assertEquals("api repos/pbinitiative/zenbpm-vanillabp-adapter/compare/main...%s".formatted(COMMIT),
+                calls("gh").getFirst());
+    }
+
+    @Test
+    @DisplayName("A commit which is not on main, or which GitHub does not know, is refused")
+    void aCommitWhichIsNotOnMainIsRefused() {
+        for (final var status : List.of("ahead", "diverged", "")) {
+            assertRefused(release(Map.of("COMPARED", status), "source", releasedVersion()),
+                    "The commit %s is not on main".formatted(COMMIT));
+        }
+    }
+
+    @Test
+    @DisplayName("Where GitHub gives no answer about the commit or the tag, the refusal blames neither")
+    void anAnswerWhichIsMissingBlamesNothing() {
+        final var failure = Map.of("GH_FAILS", "gh: API rate limit exceeded (HTTP 403)");
+
+        for (final var run : List.of(release(failure, "source", releasedVersion()), release(failure, "notes", "v2.0.0",
+                temporary
+                        .resolve("notes.md")
+                        .toString()),
+                release(failure, "approval"))) {
+            assertRefused(run, "Nothing is wrong with the tag: run the job again.");
+            assertTrue(run
+                    .output()
+                    .contains("API rate limit exceeded"), run.output());
+        }
+    }
+
+    @Test
+    @DisplayName("An environment with a reviewer, no way past it and tags only is accepted")
+    void anEnvironmentWhichAsksForAnApprovalIsAccepted() {
+        assertEquals(new Run(0, "A release waits for the approval of a reviewer of the environment 'release'.\n"),
+                release(Map.of("ENVIRONMENT", "3 false true"), "approval"));
+        assertEquals(List.of("api repos/pbinitiative/zenbpm-vanillabp-adapter/environments/release",
+                "api repos/pbinitiative/zenbpm-vanillabp-adapter/environments/release/deployment-branch-policies?per_page=100"),
+                calls("gh"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "'' | tag v* | This repository has no environment 'release'. GitHub would create it without any rule", //
+            "0 false true | tag v* | names no required reviewer", //
+            "1 true true | tag v* | lets an administrator publish a release past its reviewers", //
+            "1 false false | tag v* | It is open to: every branch and tag.", //
+            "1 false true | branch main, tag v* | It is open to: branch main, tag v*.", //
+            "1 false true | tag * | It is open to: tag *.", //
+            "1 false true | tag v* and more | It is open to: tag v* and more.", //
+            "1 false true | none | It is open to: nothing."
+    })
+    @DisplayName("An environment which lets a release through without an approval, or is open to more than the tags v*, is refused")
+    void anEnvironmentWhichAsksForNoApprovalIsRefused(
+        final String environment,
+        final String openTo,
+        final String expected
+    ) {
+        assertRefused(release(Map.of("ENVIRONMENT", environment, "OPEN_TO", openTo), "approval"), expected);
+    }
+
+    @Test
+    @DisplayName("A version other than the one the documents name is refused")
+    void aVersionTheDocumentsDoNotNameIsRefused() {
+        assertRefused(release(Map.of("COMPARED", "identical"), "source", "99.0.0"),
+                "tell an application to take the release '%s', but this release would be '99.0.0'. Set 'released.version'"
+                        .formatted(releasedVersion()));
+        assertEquals(List.of(), calls("gh"));
     }
 
     @Test
@@ -320,70 +412,242 @@ class ReleaseScriptTest {
     }
 
     @Test
-    @DisplayName("The upload deploys the parent first, then each module's jar with its sources and POM, with the server 'github'")
-    void theUploadDeploysEveryStagedArtifact() {
+    @DisplayName("The rehearsal bundles with a throw-away key, finds every staged file signed and unchanged, and keeps no bundle")
+    void theRehearsalChecksTheBundle() {
         final var release = stage();
-        final var staged = "%s/repository/org/pbinitiative/zenbpm".formatted(release);
 
-        final var run = release(Map.of(), "upload", release.toString(), "https://maven.example/releases");
+        final var run = release(Map.of(), "rehearse", release.toString());
 
         assertEquals(0, run.status(), run.output());
-        final var uploads = calls("mvn").subList(1, calls("mvn").size());
-        assertEquals(5, uploads.size(), uploads::toString);
-        final var parent = "%s/zenbpm-vanillabp-adapter-parent/2.0.0/zenbpm-vanillabp-adapter-parent-2.0.0.pom"
-                .formatted(staged);
-        assertTrue(uploads
-                .getFirst()
-                .contains("-Dfile=%s -DpomFile=%s ".formatted(parent, parent)), uploads::toString);
-        final var core = "%s/zenbpm-vanillabp-adapter/2.0.0/zenbpm-vanillabp-adapter-2.0.0".formatted(staged);
-        assertTrue(uploads
-                .stream()
-                .anyMatch(
-                        upload -> upload.contains("-Dfile=%s.jar -Dsources=%s-sources.jar -DpomFile=%s.pom ".formatted(
-                                core, core, core))),
-                uploads::toString);
-        for (final var upload : uploads) {
-            assertTrue(
-                    upload.contains(" --non-recursive --settings %s/.github/workflows/settings.xml deploy:deploy-file "
-                            .formatted(adapter)) && upload
-                                    .endsWith(" -DrepositoryId=github -Durl=https://maven.example/releases"),
-                    upload);
+        assertTrue(run
+                .output()
+                .endsWith("The bundle holds the 17 staged files unchanged, each signed and with its checksums.\n"),
+                run.output());
+        assertFalse(Files.exists(release.resolve("bundle.zip")),
+                "a bundle signed with a throw-away key must not be handed to the job 'publish'");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "DROPPED | .jar.asc | missing:    zenbpm-vanillabp-adapter/zenbpm-vanillabp-adapter-2.0.0.jar.asc", //
+            "CHANGED | .jar | The bundle changed zenbpm-vanillabp-adapter/zenbpm-vanillabp-adapter-2.0.0.jar.", //
+            "CHANGED | .jar.asc | The signature of zenbpm-vanillabp-adapter/zenbpm-vanillabp-adapter-2.0.0.jar in the bundle does not fit", //
+            "CHANGED | .jar.md5 | A checksum of zenbpm-vanillabp-adapter/zenbpm-vanillabp-adapter-2.0.0.jar in the bundle does not fit", //
+            "CHANGED | .jar.sha1 | A checksum of zenbpm-vanillabp-adapter/zenbpm-vanillabp-adapter-2.0.0.jar in the bundle does not fit"
+    })
+    @DisplayName("The rehearsal refuses a bundle which lacks a file, changed one, or holds a signature or checksum which does not fit")
+    void theRehearsalRefusesABundleWhichDoesNotFit(
+        final String damage,
+        final String file,
+        final String expected
+    ) {
+        // a release of the core alone, because signing every file takes most of the time of this test
+        write(adapter.resolve("bin/published-artifacts.sh"), """
+                #!/usr/bin/env bash
+                {
+                  for file in .jar -sources.jar -javadoc.jar .pom; do
+                    echo "zenbpm-vanillabp-adapter/zenbpm-vanillabp-adapter-$1$file"
+                  done
+                  echo "zenbpm-vanillabp-adapter-parent/zenbpm-vanillabp-adapter-parent-$1.pom"
+                } | sort
+                """);
+        assertRefused(release(Map.of(damage, "zenbpm-vanillabp-adapter-2.0.0%s".formatted(file)), "rehearse",
+                stage().toString()), expected);
+    }
+
+    @Test
+    @DisplayName("Without a key, with something which is no key, or without a staged release, nothing is bundled")
+    void nothingIsBundledWithoutAKey() {
+        final var release = stage();
+
+        assertRefused(release(Map.of("MAVEN_GPG_PASSPHRASE", "x"), "bundle", release.toString()),
+                "These variables are empty: MAVEN_GPG_PRIVATE_KEY. On GitHub they are secrets of the organisation");
+        assertRefused(release(Map.of("MAVEN_GPG_PASSPHRASE", "x", "MAVEN_GPG_PRIVATE_KEY", "no key"), "bundle", release
+                .toString()), "MAVEN_GPG_PRIVATE_KEY holds no key gpg can import");
+        assertRefused(release(Map.of(), "bundle", temporary.toString()), "holds no staged release");
+        assertFalse(Files.exists(release.resolve("bundle.zip")));
+    }
+
+    @Test
+    @DisplayName("A staged release which lost a file on its way to the signing is not bundled")
+    void anIncompleteReleaseIsNotBundled() throws IOException {
+        final var release = stage();
+        Files.delete(release.resolve(
+                "repository/org/pbinitiative/zenbpm/zenbpm-vanillabp-adapter-quarkus/2.0.0/zenbpm-vanillabp-adapter-quarkus-2.0.0.jar"));
+
+        for (final var command : List.of("bundle", "rehearse")) {
+            assertRefused(release(Map.of("MAVEN_GPG_PASSPHRASE", "x", "MAVEN_GPG_PRIVATE_KEY", "y"), command, release
+                    .toString()),
+                    "missing:    zenbpm-vanillabp-adapter-quarkus/zenbpm-vanillabp-adapter-quarkus-2.0.0.jar");
+        }
+        assertFalse(Files.exists(release.resolve("bundle.zip")));
+    }
+
+    @Test
+    @DisplayName("A wrong passphrase is refused, and no key is left behind, neither then nor after a rehearsal")
+    void noKeyIsLeftBehind() throws IOException {
+        // short, because the agent of gpg listens on a socket in it, whose path may have 107 characters
+        final var workspace = Files.createTempDirectory("keys");
+        final var release = stage();
+        final var tmpdir = Map.of("TMPDIR", workspace.toString());
+        try {
+            assertEquals(0, release(tmpdir, "rehearse", release.toString()).status());
+            assertEquals(List.of(), List.of(workspace
+                    .toFile()
+                    .list()), "a rehearsal leaves nothing behind");
+
+            final var environment = new HashMap<>(tmpdir);
+            environment.put("MAVEN_GPG_PRIVATE_KEY", secretKey("right"));
+            environment.put("MAVEN_GPG_PASSPHRASE", "wrong");
+            assertRefused(release(environment, "bundle", release.toString()),
+                    "MAVEN_GPG_PASSPHRASE has to be the passphrase of the key in MAVEN_GPG_PRIVATE_KEY");
+            assertEquals(List.of(), List.of(workspace
+                    .toFile()
+                    .list()), "a refused signature leaves no key behind");
+        } finally {
+            Files.delete(workspace);
         }
     }
 
     @Test
-    @DisplayName("The rehearsal accepts an upload which carried every staged file unchanged, and refuses one which did not")
-    void theRehearsalComparesWhatArrived() {
-        final var release = stage();
-        final var run = release(Map.of(), "rehearse", release.toString());
-        assertEquals(new Run(0, "The upload carried the 13 staged files unchanged into a local repository.\n"), run);
+    @DisplayName("Where gpg cannot make the key of the rehearsal, the refusal says why")
+    void aRehearsalWithoutAKeySaysWhy() {
+        final var release = stage().toString();
+        final var gpg = temporary.resolve("stand-ins/gpg");
+        write(gpg, "#!/usr/bin/env bash\necho 'gpg: no entropy today' >&2\nexit 2\n");
+        gpg
+                .toFile()
+                .setExecutable(true);
 
-        assertRefused(release(Map.of("DROPPED", "-sources.jar"), "rehearse", release.toString()),
-                "missing:    zenbpm-vanillabp-adapter/zenbpm-vanillabp-adapter-2.0.0-sources.jar");
-        assertRefused(
-                release(Map.of("CHANGED", "zenbpm-vanillabp-adapter-quarkus-2.0.0.jar"), "rehearse",
-                        release.toString()),
-                "The upload changed zenbpm-vanillabp-adapter-quarkus/zenbpm-vanillabp-adapter-quarkus-2.0.0.jar");
+        assertRefused(release(Map.of(), "rehearse", release),
+                "gpg could not make the throw-away key of the rehearsal: gpg: no entropy today");
     }
 
     @Test
-    @DisplayName("A rehearsed upload which fails ends the rehearsal with Maven's reason")
-    void aFailedRehearsalSaysWhatMavenSaid() {
-        final var release = stage();
-        final var run = release(Map.of("UPLOAD_FAILS", "Failed to deploy artifacts: status code 409"), "rehearse",
-                release.toString());
+    @DisplayName("The upload hands the bundle to Maven Central, which publishes it once it is valid, and waits until it is published")
+    void theUploadWaitsUntilMavenCentralPublished() throws IOException {
+        final var run = release(central("STATES", "PENDING VALIDATING none PUBLISHING PUBLISHED"), "upload",
+                bundled().toString());
 
-        assertRefused(run, "[ERROR] Failed to deploy artifacts: status code 409");
+        assertEquals(0, run.status(), run.output());
+        assertTrue(run
+                .output()
+                .endsWith("Maven Central published 2.0.0.\n"), run.output());
+        final var calls = calls("curl");
+        assertEquals(7, calls.size(), calls::toString);
+        assertTrue(calls
+                .getFirst()
+                .endsWith(
+                        "https://central.sonatype.com/api/v1/publisher/published?namespace=org.pbinitiative.zenbpm&name=zenbpm-vanillabp-adapter-parent&version=2.0.0"),
+                calls::toString);
+        assertTrue(calls
+                .get(1)
+                .endsWith(
+                        "--form bundle=@%s;type=application/octet-stream https://central.sonatype.com/api/v1/publisher/upload?name=zenbpm-vanillabp-adapter-2.0.0&publishingType=AUTOMATIC"
+                                .formatted(temporary.resolve("release/bundle.zip"))),
+                calls::toString);
+        assertTrue(calls
+                .getLast()
+                .endsWith("--request POST https://central.sonatype.com/api/v1/publisher/status?id=%s".formatted(
+                        DEPLOYMENT)),
+                calls::toString);
+        assertEquals("header = \"Authorization: Bearer c29tZWJvZHk6YS1zZWNyZXQ=\"\n",
+                Files.readString(temporary.resolve(
+                        "stand-ins/curl.config")));
+        assertFalse("%s%s".formatted(calls, run.output()).contains("c29tZWJvZHk6YS1zZWNyZXQ="),
+                "the token is an argument of no process and stands in no log");
     }
 
     @Test
-    @DisplayName("An upload without a staged release uploads nothing, and a command without its arguments is refused")
-    void nothingIsUploadedWithoutAStagedRelease() {
-        assertRefused(release(Map.of(), "upload", temporary.toString(), "https://maven.example/releases"),
-                "holds no staged release");
-        assertEquals(List.of(), calls("mvn"));
+    @DisplayName("A version Maven Central holds already is not uploaded again, so the job can be run again")
+    void aPublishedVersionIsNotUploadedAgain() {
+        assertEquals(new Run(0, "Maven Central holds 2.0.0 already; nothing was uploaded.\n"),
+                release(central("HELD", "{\"published\":true} 200"), "upload", bundled().toString()));
+        assertEquals(1, calls("curl").size());
+    }
 
-        for (final var command : List.of(List.of("stage", "2.0.0"), List.of("engine", "x"), List.of("publish"))) {
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "error 500", "{} 200", "lost"
+    })
+    @DisplayName("Where Maven Central does not say whether it holds the version, nothing is uploaded")
+    void nothingIsUploadedWhereMavenCentralDoesNotAnswer(final String answer) {
+        assertRefused(release(central("HELD", answer), "upload", bundled().toString()),
+                "Maven Central did not say whether it holds 2.0.0 already, so nothing was uploaded");
+        assertEquals(1, calls("curl").size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "lost", "gateway 502"
+    })
+    @DisplayName("An upload without an answer may have arrived, so the refusal sends the reader to the portal first")
+    void anUploadWithoutAnAnswerMayHaveArrived(final String answer) {
+        assertRefused(release(central("UPLOADED", answer), "upload", bundled().toString()),
+                "may have taken it all the same. Look at https://central.sonatype.com/publishing/deployments before you run this job again");
+    }
+
+    @Test
+    @DisplayName("A refused deployment ends the upload with the reasons Maven Central gives")
+    void aRefusedDeploymentSaysWhy() {
+        assertRefused(release(central("STATES", "VALIDATING FAILED"), "upload", bundled().toString()),
+                "Maven Central refused the deployment %s and published nothing of it: {\"deploymentState\":\"FAILED\",\"errors\":{\"a\":[\"Javadocs must be provided\"]}}"
+                        .formatted(DEPLOYMENT));
+    }
+
+    @Test
+    @DisplayName("A refused token names the two secrets, and no answer but a deployment id is waited for")
+    void aRefusedUploadIsNotWaitedFor() {
+        final var release = bundled().toString();
+
+        assertRefused(release(central("HELD", "Invalid auth 401"), "upload", release),
+                "Maven Central answered 401: MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_TOKEN are no user token");
+        assertRefused(release(central("UPLOADED", "Bad bundle 400"), "upload", release),
+                "Maven Central did not take the upload of 2.0.0: Bad bundle");
+        assertRefused(release(central("UPLOADED", "maintenance 200"), "upload", release),
+                "Maven Central answered the upload of 2.0.0 with no deployment id but: maintenance");
+        assertTrue(calls("curl")
+                .stream()
+                .noneMatch(call -> call.contains("/status")));
+    }
+
+    @Test
+    @DisplayName("A token refused after the upload ends the wait at once and names the deployment, and any other refused look is made again")
+    void aTokenRefusedAfterTheUploadEndsTheWait() {
+        final var release = bundled().toString();
+
+        assertEquals(0, release(central("STATES", "404 429 PUBLISHED"), "upload", release).status());
+
+        final var looks = calls("curl").size();
+        assertRefused(release(central("STATES", "401 PUBLISHED"), "upload", release),
+                "Maven Central took the upload of 2.0.0, but refuses the token now, so nobody here sees how the deployment %s ends."
+                        .formatted(DEPLOYMENT));
+        assertEquals(looks + 3, calls("curl").size(), "the version, the upload and one look");
+    }
+
+    @Test
+    @DisplayName("A deployment which is never published ends the upload and says where to follow it")
+    void aDeploymentIsNotWaitedForWithoutAnEnd() {
+        final var environment = central("STATES", "PUBLISHING");
+        environment.put("CENTRAL_PATIENCE", "1");
+
+        assertRefused(release(environment, "upload", bundled().toString()),
+                "The deployment %s of 2.0.0 is still 'PUBLISHING'. Follow it at https://central.sonatype.com/publishing/deployments"
+                        .formatted(DEPLOYMENT));
+    }
+
+    @Test
+    @DisplayName("An upload without a token, a staged release or a bundle uploads nothing, and a command without its arguments is refused")
+    void nothingIsUploadedWithoutABundle() {
+        assertRefused(release(CENTRAL_TOKEN, "upload", temporary.toString()), "holds no staged release");
+        final var release = stage().toString();
+        assertRefused(release(CENTRAL_TOKEN, "upload", release), "holds no bundle.zip");
+        assertRefused(release(Map.of("MAVEN_CENTRAL_USERNAME", "somebody"), "upload", release),
+                "These variables are empty: MAVEN_CENTRAL_TOKEN.");
+        assertEquals(List.of(), calls("curl"));
+
+        for (final var command : List.of(List.of("stage", "2.0.0"), List.of("engine", "x"), List.of("publish"), List.of(
+                "source"))) {
             final var arguments = new String[command.size()];
             final var run = release(Map.of(), command.toArray(arguments));
             assertEquals(2, run.status(), run.output());
@@ -409,6 +673,66 @@ class ReleaseScriptTest {
         final var run = release(Map.of(), "stage", "2.0.0", release.toString());
         assertEquals(0, run.status(), run.output());
         return release;
+    }
+
+    /** A staged release with a bundle, whose content the upload does not read. */
+    private Path bundled() {
+        final var release = stage();
+        write(release.resolve("bundle.zip"), "a bundle");
+        return release;
+    }
+
+    /** The armored export of a new signing key with the given passphrase. */
+    private String secretKey(final String passphrase) throws IOException {
+        final var home = Files.createTempDirectory("key");
+        final var armored = temporary.resolve("key.asc");
+        try {
+            final var process = new ProcessBuilder("bash", "-c", """
+                    set -e
+                    chmod 700 "$0"
+                    gpg="gpg --homedir $0 --batch --quiet --pinentry-mode loopback --passphrase $1"
+                    $gpg --quick-generate-key 'A key of a test' default default 1d
+                    $gpg --armor --export-secret-keys >"$2"
+                    gpgconf --homedir "$0" --kill all
+                    rm -rf "$0"
+                    """, home.toString(), passphrase, armored.toString())
+                    .redirectErrorStream(true)
+                    .redirectOutput(temporary
+                            .resolve("key.log")
+                            .toFile())
+                    .start();
+            assertTrue(process.waitFor(1, TimeUnit.MINUTES) && (process.exitValue() == 0), () -> "gpg made no key");
+            return Files.readString(armored);
+        } catch (final InterruptedException e) {
+            Thread
+                    .currentThread()
+                    .interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
+    /** What an upload needs, and one more answer of Maven Central. */
+    private static Map<String, String> central(
+        final String answer,
+        final String value
+    ) {
+        final var environment = new HashMap<>(CENTRAL_TOKEN);
+        environment.put("CENTRAL_PAUSE", "0");
+        environment.put(answer, value);
+        return environment;
+    }
+
+    /** The release the root POM says the documents name. */
+    private String releasedVersion() {
+        try {
+            final var released = Pattern
+                    .compile("<released\\.version>([^<]+)</released\\.version>")
+                    .matcher(Files.readString(ROOT.resolve("pom.xml")));
+            assertTrue(released.find(), "the root POM names no 'released.version'");
+            return released.group(1);
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private void pinEngine(
@@ -456,7 +780,8 @@ class ReleaseScriptTest {
                     .remove("GITHUB_STEP_SUMMARY");
             builder
                     .environment()
-                    .remove("GITHUB_REPOSITORY");
+                    .keySet()
+                    .removeIf(name -> "GITHUB_REPOSITORY".equals(name) || name.startsWith("MAVEN_"));
             builder
                     .environment()
                     .putAll(all);
@@ -488,27 +813,60 @@ class ReleaseScriptTest {
     }
 
     /**
-     * The stand-ins: git answers <code>ls-remote</code> with <code>LS_REMOTE</code>; curl answers the
-     * registry's token and the digest <code>DIGEST</code> of a tag's image; gh answers the tag's
-     * reference with <code>TAG_OBJECT</code> and its message with <code>TAG_MESSAGE</code>; Maven
+     * The stand-ins: git answers <code>ls-remote</code> with <code>LS_REMOTE</code> and names
+     * {@link #COMMIT} as the commit checked out; curl answers the registry's token and the digest
+     * <code>DIGEST</code> of a tag's image, and for Maven Central <code>HELD</code>, the answer and
+     * the status where it is asked for the version, <code>UPLOADED</code>, the same for an upload,
+     * <code>lost</code> for no answer, and one of
+     * <code>STATES</code> for each look at the deployment, <code>none</code> for no answer and the
+     * last one for every look after it, and a status such as <code>429</code> for a refused look; gh answers the tag's reference with <code>TAG_OBJECT</code>,
+     * its message with <code>TAG_MESSAGE</code>, a comparison with <code>COMPARED</code> and the rules of
+     * the environment, as GitHub's JSON which the script's own jq expression reads, with
+     * <code>ENVIRONMENT</code>, the number of its reviewers, whether administrators pass and whether
+     * it is restricted, and <code>OPEN_TO</code>, or everything with <code>GH_FAILS</code>; Maven
      * stages the published files of the version into the deploy directory a build names, leaving out
-     * <code>MISSING</code> and adding <code>EXTRA</code>, and copies what a <code>deploy-file</code>
-     * names into a <code>file://</code> repository, leaving out <code>DROPPED</code> and changing
-     * <code>CHANGED</code>.
+     * <code>MISSING</code> and adding <code>EXTRA</code>; zip packs as it does, after it left out
+     * <code>DROPPED</code> and changed <code>CHANGED</code>.
      */
     private void writeStandIns() {
         final var standIns = temporary.resolve("stand-ins");
         write(standIns.resolve("git"), """
                 #!/usr/bin/env bash
                 echo "$*" >>"$STAND_INS/git.calls"
-                [ "$1" = ls-remote ] || exit 3
-                [ -z "${LS_REMOTE:-}" ] || printf '%s\\n' "$LS_REMOTE"
-                """);
+                case "$*" in
+                  ls-remote*) [ -z "${LS_REMOTE:-}" ] || printf '%%s\\n' "$LS_REMOTE" ;;
+                  "-C $ADAPTER rev-parse HEAD") echo %s ;;
+                  *) exit 3 ;;
+                esac
+                """.formatted(COMMIT));
         write(standIns.resolve("curl"),
                 """
                         #!/usr/bin/env bash
                         echo "$*" >>"$STAND_INS/curl.calls"
+                        previous=""
+                        for argument in "$@"; do
+                          [ "$previous" != --config ] || cat "$argument" >"$STAND_INS/curl.config"
+                          previous="$argument"
+                        done
                         case " $* " in
+                          *" https://central.sonatype.com/api/v1/publisher/published"*)
+                            held="${HELD:-}"
+                            [ -n "$held" ] || held='{"published":false} 200'
+                            [ "$held" != lost ] || exit 28
+                            printf '%s\\n%s' "${held% *}" "${held##* }" ;;
+                          *" https://central.sonatype.com/api/v1/publisher/upload"*)
+                            uploaded="${UPLOADED:-28570f16-da32-4c14-bd2e-c1acc0782365 201}"
+                            [ "$uploaded" != lost ] || exit 28
+                            printf '%s\\n%s' "${uploaded% *}" "${uploaded##* }" ;;
+                          *" https://central.sonatype.com/api/v1/publisher/status"*)
+                            read -ra states <<<"$STATES"
+                            look="$(sed -n 'H; /\\/upload/h; ${x; p}' "$STAND_INS/curl.calls" | grep -c /status)"
+                            state="${states[look - 1]:-${states[-1]}}"
+                            [ "$state" != none ] || { echo 'curl: (28) timed out' >&2; exit 28; }
+                            [[ ! "$state" =~ ^4[0-9][0-9]$ ]] || { printf 'refused\\n%s' "$state"; exit 0; }
+                            errors=""
+                            [ "$state" != FAILED ] || errors=',"errors":{"a":["Javadocs must be provided"]}'
+                            printf '{"deploymentState":"%s"%s}\\n200' "$state" "$errors" ;;
                           *" --head "*)
                             [ -n "$DIGEST" ] || exit 22
                             printf 'HTTP/2 200\\r\\ncontent-type: application/vnd.oci.image.index.v1+json\\r\\ndocker-content-digest: %s\\r\\n\\r\\n' "$DIGEST" ;;
@@ -519,8 +877,24 @@ class ReleaseScriptTest {
                 """
                         #!/usr/bin/env bash
                         echo "$1 $2" >>"$STAND_INS/gh.calls"
+                        if [ -n "${GH_FAILS:-}" ]; then echo "$GH_FAILS" >&2; exit 1; fi
                         case "$2" in
                           */git/ref/tags/*) [ -n "${TAG_OBJECT:-}" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }; echo "$TAG_OBJECT" ;;
+                          */deployment-branch-policies*)
+                            open_to="${OPEN_TO:-tag v*}"
+                            hidden=0
+                            if [[ "$open_to" == *" and more" ]]; then open_to="${open_to% and more}"; hidden=1; fi
+                            jq -n --arg open_to "$open_to" --argjson hidden "$hidden" '
+                              ($open_to | if . == "none" then [] else split(", ") | map(split(" ") | {type: .[0], name: .[1]}) end) as $policies |
+                              {total_count: (($policies | length) + $hidden), branch_policies: $policies}' | jq -r "$4" ;;
+                          */environments/*)
+                            [ -n "${ENVIRONMENT:-}" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }
+                            read -r reviewers bypass restricted <<<"$ENVIRONMENT"
+                            jq -n --argjson reviewers "$reviewers" --argjson bypass "$bypass" --argjson restricted "$restricted" '
+                              {can_admins_bypass: $bypass,
+                               protection_rules: [{type: "branch_policy"}, (if $reviewers > 0 then {type: "required_reviewers", reviewers: [range($reviewers) | {type: "User"}]} else empty end)],
+                               deployment_branch_policy: (if $restricted then {protected_branches: false, custom_branch_policies: true} else null end)}' | jq -r "$4" ;;
+                          */compare/*) [ -n "${COMPARED:-}" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }; echo "$COMPARED" ;;
                           */git/tags/*) printf '%s\\n' "$TAG_MESSAGE" ;;
                           *) exit 3 ;;
                         esac
@@ -533,10 +907,6 @@ class ReleaseScriptTest {
                           case "$argument" in
                             -Drevision=*) version="${argument#-Drevision=}" ;;
                             -DaltDeploymentRepository=github::file://*) staging="${argument#-DaltDeploymentRepository=github::file://}" ;;
-                            -Dfile=*) file="${argument#-Dfile=}" ;;
-                            -DpomFile=*) pom="${argument#-DpomFile=}" ;;
-                            -Dsources=*) sources="${argument#-Dsources=}" ;;
-                            -Durl=file://*) target="${argument#-Durl=file://}" ;;
                           esac
                         done
                         if [ -n "${staging:-}" ]; then
@@ -552,19 +922,22 @@ class ReleaseScriptTest {
                             done
                           exit 0
                         fi
-                        if [ -n "${target:-}" ]; then
-                          if [ -n "${UPLOAD_FAILS:-}" ]; then echo "[ERROR] $UPLOAD_FAILS"; exit 1; fi
-                          for source in "$file" "$pom" ${sources:+"$sources"}; do
-                            if [ -n "${DROPPED:-}" ] && [[ "$source" == *"$DROPPED" ]]; then continue; fi
-                            versioned="$(dirname "$source")"
-                            directory="$target/org/pbinitiative/zenbpm/$(basename "$(dirname "$versioned")")/$(basename "$versioned")"
-                            mkdir -p "$directory"
-                            cp "$source" "$directory/"
-                            if [ -n "${CHANGED:-}" ] && [[ "$source" == *"/$CHANGED" ]]; then echo changed >>"$directory/$CHANGED"; fi
-                          done
-                        fi
+                        exit 3
                         """);
-        for (final var command : List.of("git", "curl", "gh", "mvn")) {
+        write(standIns.resolve("zip"), """
+                #!/usr/bin/env bash
+                if [ -n "${DROPPED:-}" ]; then find . -name "$DROPPED" -delete; fi
+                if [ -n "${CHANGED:-}" ]; then
+                  while read -r file; do
+                    case "$file" in
+                      *.asc) cp "${file%.jar.asc}.pom.asc" "$file" ;;
+                      *) echo 0 >"$file" ;;
+                    esac
+                  done < <(find . -name "$CHANGED")
+                fi
+                PATH="${PATH#"$STAND_INS:"}" exec zip "$@"
+                """);
+        for (final var command : List.of("git", "curl", "gh", "mvn", "zip")) {
             standIns
                     .resolve(command)
                     .toFile()
