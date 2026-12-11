@@ -34,7 +34,7 @@ import io.vanillabp.integration.test.utils.SuppressOutputExtension;
  * The README's section "What CI runs" says that the workflows work with the workflow's token, that
  * only the two publications may write with it, the jobs of <code>publish-snapshots.yaml</code> and
  * the job <code>publish</code> of <code>release.yaml</code>, each with exactly the permissions named
- * here, and that only the latter reads secrets of this repository's own. This test holds every
+ * here, and that only the latter reads other secrets than that token. This test holds every
  * workflow to it, the ones added later included: a pull request from a fork runs a workflow without
  * the repository's secrets, and a token which may write is one more thing a workflow running on a
  * pull request could misuse.
@@ -56,9 +56,8 @@ class WorkflowPermissionsTest {
             "release.yaml, job 'publish': contents: write");
 
     /**
-     * The secrets of this repository's own: the signing key and the token of Maven Central. Only the
-     * job which publishes a release reads them, out of the environment 'release', whose reviewer
-     * approves it first.
+     * The secrets besides the workflow's token: the signing key and the token of Maven Central. Only
+     * the job which publishes a release reads them, after a reviewer approved it.
      */
     private static final Set<String> SECRETS_OF_A_RELEASE = Set.of("MAVEN_CENTRAL_TOKEN", "MAVEN_CENTRAL_USERNAME",
             "MAVEN_GPG_PASSPHRASE", "MAVEN_GPG_PRIVATE_KEY");
@@ -87,7 +86,7 @@ class WorkflowPermissionsTest {
                 .stream()
                 .map("release.yaml, job 'publish': %s"::formatted)
                 .collect(Collectors.toCollection(TreeSet::new)), secrets, """
-                        Only the job 'publish' of release.yaml may use secrets of this repository's own, and \
+                        Only the job 'publish' of release.yaml may use other secrets than the workflow's token, and \
                         exactly the four which sign and upload a release. Everything else has to work with the \
                         workflow's GITHUB_TOKEN, as the README's section 'What CI runs' says, so a pull request \
                         from a fork builds like any other.""");

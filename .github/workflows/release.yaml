@@ -184,10 +184,10 @@ jobs:
 
   # The only job which writes, and only for a pushed tag: it signs and uploads exactly what the job
   # 'build' staged and tested, and creates the GitHub release. It runs no build and no Maven, so no
-  # plugin and no dependency ever runs where the signing key is. The environment 'release' holds the
-  # key and the token of Maven Central, and waits for a reviewer before the job gets them. What
-  # Maven Central published cannot be changed or taken back, so this approval is the last moment to
-  # stop a release.
+  # plugin and no dependency ever runs where the signing key is. The key and the token of Maven
+  # Central are secrets of the organisation. The environment 'release' makes the job wait for a
+  # reviewer. What Maven Central published cannot be changed or taken back, so this approval is the
+  # last moment to stop a release.
   publish:
     needs: build
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')

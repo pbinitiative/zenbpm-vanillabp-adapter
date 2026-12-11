@@ -166,7 +166,7 @@ class ReleaseScriptTest {
             "1 false true | tag * | It is open to: tag *.", //
             "1 false true | none | It is open to: nothing."
     })
-    @DisplayName("An environment which lets a release through without an approval, or a branch to the signing key, is refused")
+    @DisplayName("An environment which lets a release through without an approval, or is open to more than the tags v*, is refused")
     void anEnvironmentWhichAsksForNoApprovalIsRefused(
         final String environment,
         final String openTo,
@@ -460,7 +460,7 @@ class ReleaseScriptTest {
         final var release = stage();
 
         assertRefused(release(Map.of("MAVEN_GPG_PASSPHRASE", "x"), "bundle", release.toString()),
-                "These variables are empty: MAVEN_GPG_PRIVATE_KEY. On GitHub they are secrets of the environment 'release'");
+                "These variables are empty: MAVEN_GPG_PRIVATE_KEY. On GitHub they are secrets of the organisation");
         assertRefused(release(Map.of("MAVEN_GPG_PASSPHRASE", "x", "MAVEN_GPG_PRIVATE_KEY", "no key"), "bundle", release
                 .toString()), "MAVEN_GPG_PRIVATE_KEY holds no key gpg can import");
         assertRefused(release(Map.of(), "bundle", temporary.toString()), "holds no staged release");

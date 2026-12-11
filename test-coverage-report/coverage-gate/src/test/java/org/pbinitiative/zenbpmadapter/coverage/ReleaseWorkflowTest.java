@@ -142,8 +142,7 @@ class ReleaseWorkflowTest {
     void thePublishJobIsGuarded() throws IOException {
         final var publish = jobs().get("publish");
         assertEquals("release", publish.get("environment"), """
-                The environment 'release' holds the signing key and the token of Maven Central, and its \
-                reviewer approves a release before the job 'publish' starts.""");
+                A reviewer of the environment 'release' approves a release before the job 'publish' starts.""");
         final var runningMaven = steps("publish")
                 .stream()
                 .filter(step -> Pattern

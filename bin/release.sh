@@ -143,7 +143,7 @@ approval() {
     refuse "The environment 'release' lets an administrator publish a release past its reviewers. Switch off 'Allow administrators to bypass configured protection rules' in its settings. $fix"
   fi
   if [ "$open_to" != "tag v*" ]; then
-    refuse "The environment 'release' has to be open to the tags 'v*' and to nothing else, because a workflow of any branch or tag it is open to can ask for the signing key. It is open to: ${open_to:-nothing}. $fix"
+    refuse "The environment 'release' has to be open to the tags 'v*' and to nothing else, because only such a tag may release. It is open to: ${open_to:-nothing}. $fix"
   fi
   echo "A release waits for the approval of a reviewer of the environment 'release'."
 }
@@ -283,7 +283,7 @@ require() {
     [ -n "${!name:-}" ] || missing="$missing $name"
   done
   if [ -n "$missing" ]; then
-    refuse "These variables are empty:$missing. On GitHub they are secrets of the environment 'release', which the README's section 'Releasing' describes."
+    refuse "These variables are empty:$missing. On GitHub they are secrets of the organisation, which the README's section 'Releasing' describes."
   fi
 }
 

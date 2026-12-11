@@ -1152,8 +1152,8 @@ no repository for VanillaBP, and the adapter's published POMs name none
 
 The workflows work with the workflow's `GITHUB_TOKEN`, and only the two publications may write with
 it: the jobs of `publish-snapshots.yaml`, and the job `publish` of `release.yaml`, which runs for a
-pushed tag only (see [Releasing](#releasing)). That job is also the only one which reads secrets of
-this repository's own, the signing key and the token of Maven Central. `WorkflowPermissionsTest` in
+pushed tag only (see [Releasing](#releasing)). That job is also the only one which reads other
+secrets, the signing key and the token of Maven Central. `WorkflowPermissionsTest` in
 `test-coverage-report/coverage-gate` holds every workflow to this, and names the permissions and the
 secrets each of those jobs may ask for.
 
@@ -1420,11 +1420,12 @@ stands. Every job writes into the run's summary.
 - The environment `release`, with at least one required reviewer, open to tags `v*` only, and with
   "Allow administrators to bypass configured protection rules" switched off, which GitHub switches on
   by default. `bin/release.sh approval` checks all of this, and a release refuses to start without it.
-- The secrets of that environment: `MAVEN_GPG_PRIVATE_KEY`, the armored signing key,
-  `MAVEN_GPG_PASSPHRASE`, and `MAVEN_CENTRAL_USERNAME` with `MAVEN_CENTRAL_TOKEN`, a user token of
-  Maven Central's portal which may publish `org.pbinitiative.zenbpm`. They are stored once the
-  environment is protected, and never as secrets of the repository, which a job of any branch may
-  read.
+- The secrets `MAVEN_GPG_PRIVATE_KEY`, the armored signing key, `MAVEN_GPG_PASSPHRASE`, and
+  `MAVEN_CENTRAL_USERNAME` with `MAVEN_CENTRAL_TOKEN`, a user token of Maven Central's portal which
+  may publish `org.pbinitiative.zenbpm`. They are secrets of the organisation, shared with this
+  repository. So the approval guards the release workflow and not the secrets: a workflow on any
+  branch here can read them, and whoever may push a branch is trusted with them. The maintainers
+  decided it that way. A secret of the same name in the environment `release` would take precedence.
 - A ruleset for the tags `v*`, which lets only the administrators of the repository create, move or
   delete one.
 
@@ -1439,7 +1440,7 @@ tag, fix the reason on `main`, and tag again.
 Where `publish` fails, its log and its summary say why. Maven Central publishes a bundle as a whole
 or not at all, so nothing has to be cleaned up.
 
-- A refused secret is corrected in the environment, and the failed job is run again.
+- A refused secret is corrected in the organisation, and the failed job is run again.
 - Where Maven Central refuses the bundle for what it holds, the fix needs a new commit: delete the
   tag, merge the fix, and tag again.
 - Where Maven Central gave no answer to the upload, or was not done in time, look at
