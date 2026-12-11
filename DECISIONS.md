@@ -335,6 +335,12 @@ Java file gets one naming its origin, that it was adapted, and
 `SPDX-License-Identifier: MIT`. Which is which is decided when the file is created and never
 changed afterwards, because the origin of a file is a fact and not a preference.
 
+*Added on 2026-12-11, before the first release: the published POMs name the MIT License as their one
+`<license>`, and its `<comments>` say that the adapted files keep the Apache License 2.0. Maven reads
+several entries as licences a user may choose between, which would be wrong for an adapted file. A
+tool which reads only the names sees MIT alone; every published jar carries both licence texts and
+the `NOTICE`.*
+
 ### 18. The pinned copies are checked against the engine's files of the pinned commit
 
 Supersedes the last sentence of decision 3. The copies of `api.yaml` and `zenbpm.proto` name the
