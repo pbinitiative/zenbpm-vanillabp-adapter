@@ -150,7 +150,7 @@ class ReleaseScriptTest {
     @DisplayName("An environment with a reviewer, no way past it and tags only is accepted")
     void anEnvironmentWhichAsksForAnApprovalIsAccepted() {
         assertEquals(new Run(0, "A release waits for the approval of a reviewer of the environment 'release'.\n"),
-                release(Map.of("ENVIRONMENT", "1 false true"), "approval"));
+                release(Map.of("ENVIRONMENT", "3 false true"), "approval"));
         assertEquals(List.of("api repos/pbinitiative/zenbpm-vanillabp-adapter/environments/release",
                 "api repos/pbinitiative/zenbpm-vanillabp-adapter/environments/release/deployment-branch-policies?per_page=100"),
                 calls("gh"));
@@ -821,7 +821,9 @@ class ReleaseScriptTest {
      * <code>STATES</code> for each look at the deployment, <code>none</code> for no answer and the
      * last one for every look after it, and a status such as <code>429</code> for a refused look; gh answers the tag's reference with <code>TAG_OBJECT</code>,
      * its message with <code>TAG_MESSAGE</code>, a comparison with <code>COMPARED</code> and the rules of
-     * the environment with <code>ENVIRONMENT</code> and <code>OPEN_TO</code>, or everything with <code>GH_FAILS</code>; Maven
+     * the environment, as GitHub's JSON which the script's own jq expression reads, with
+     * <code>ENVIRONMENT</code>, the number of its reviewers, whether administrators pass and whether
+     * it is restricted, and <code>OPEN_TO</code>, or everything with <code>GH_FAILS</code>; Maven
      * stages the published files of the version into the deploy directory a build names, leaving out
      * <code>MISSING</code> and adding <code>EXTRA</code>; zip packs as it does, after it left out
      * <code>DROPPED</code> and changed <code>CHANGED</code>.
@@ -878,8 +880,20 @@ class ReleaseScriptTest {
                         if [ -n "${GH_FAILS:-}" ]; then echo "$GH_FAILS" >&2; exit 1; fi
                         case "$2" in
                           */git/ref/tags/*) [ -n "${TAG_OBJECT:-}" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }; echo "$TAG_OBJECT" ;;
-                          */deployment-branch-policies*) [ "${OPEN_TO:-}" = none ] && echo || echo "${OPEN_TO:-tag v*}" ;;
-                          */environments/*) [ -n "${ENVIRONMENT:-}" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }; echo "$ENVIRONMENT" ;;
+                          */deployment-branch-policies*)
+                            open_to="${OPEN_TO:-tag v*}"
+                            hidden=0
+                            if [[ "$open_to" == *" and more" ]]; then open_to="${open_to% and more}"; hidden=1; fi
+                            jq -n --arg open_to "$open_to" --argjson hidden "$hidden" '
+                              ($open_to | if . == "none" then [] else split(", ") | map(split(" ") | {type: .[0], name: .[1]}) end) as $policies |
+                              {total_count: (($policies | length) + $hidden), branch_policies: $policies}' | jq -r "$4" ;;
+                          */environments/*)
+                            [ -n "${ENVIRONMENT:-}" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }
+                            read -r reviewers bypass restricted <<<"$ENVIRONMENT"
+                            jq -n --argjson reviewers "$reviewers" --argjson bypass "$bypass" --argjson restricted "$restricted" '
+                              {can_admins_bypass: $bypass,
+                               protection_rules: [{type: "branch_policy"}, (if $reviewers > 0 then {type: "required_reviewers", reviewers: [range($reviewers) | {type: "User"}]} else empty end)],
+                               deployment_branch_policy: (if $restricted then {protected_branches: false, custom_branch_policies: true} else null end)}' | jq -r "$4" ;;
                           */compare/*) [ -n "${COMPARED:-}" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }; echo "$COMPARED" ;;
                           */git/tags/*) printf '%s\\n' "$TAG_MESSAGE" ;;
                           *) exit 3 ;;
