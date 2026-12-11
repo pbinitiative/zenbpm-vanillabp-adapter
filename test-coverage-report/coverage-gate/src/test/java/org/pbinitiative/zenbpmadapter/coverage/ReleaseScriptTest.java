@@ -151,22 +151,28 @@ class ReleaseScriptTest {
     void anEnvironmentWhichAsksForAnApprovalIsAccepted() {
         assertEquals(new Run(0, "A release waits for the approval of a reviewer of the environment 'release'.\n"),
                 release(Map.of("ENVIRONMENT", "1 false true"), "approval"));
-        assertEquals(List.of("api repos/pbinitiative/zenbpm-vanillabp-adapter/environments/release"), calls("gh"));
+        assertEquals(List.of("api repos/pbinitiative/zenbpm-vanillabp-adapter/environments/release",
+                "api repos/pbinitiative/zenbpm-vanillabp-adapter/environments/release/deployment-branch-policies?per_page=100"),
+                calls("gh"));
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "'' | This repository has no environment 'release'. GitHub would create it without any rule", //
-            "0 false true | names no required reviewer", //
-            "1 true true | lets an administrator publish a release past its reviewers", //
-            "1 false false | is open to every branch"
+            "'' | tag v* | This repository has no environment 'release'. GitHub would create it without any rule", //
+            "0 false true | tag v* | names no required reviewer", //
+            "1 true true | tag v* | lets an administrator publish a release past its reviewers", //
+            "1 false false | tag v* | It is open to: every branch and tag.", //
+            "1 false true | branch main, tag v* | It is open to: branch main, tag v*.", //
+            "1 false true | tag * | It is open to: tag *.", //
+            "1 false true | none | It is open to: nothing."
     })
     @DisplayName("An environment which lets a release through without an approval, or a branch to the signing key, is refused")
     void anEnvironmentWhichAsksForNoApprovalIsRefused(
         final String environment,
+        final String openTo,
         final String expected
     ) {
-        assertRefused(release(Map.of("ENVIRONMENT", environment), "approval"), expected);
+        assertRefused(release(Map.of("ENVIRONMENT", environment, "OPEN_TO", openTo), "approval"), expected);
     }
 
     @Test
@@ -605,6 +611,20 @@ class ReleaseScriptTest {
     }
 
     @Test
+    @DisplayName("A token refused after the upload ends the wait at once and names the deployment, and any other refused look is made again")
+    void aTokenRefusedAfterTheUploadEndsTheWait() {
+        final var release = bundled().toString();
+
+        assertEquals(0, release(central("STATES", "404 429 PUBLISHED"), "upload", release).status());
+
+        final var looks = calls("curl").size();
+        assertRefused(release(central("STATES", "401 PUBLISHED"), "upload", release),
+                "Maven Central took the upload of 2.0.0, but refuses the token now, so nobody here sees how the deployment %s ends."
+                        .formatted(DEPLOYMENT));
+        assertEquals(looks + 3, calls("curl").size(), "the version, the upload and one look");
+    }
+
+    @Test
     @DisplayName("A deployment which is never published ends the upload and says where to follow it")
     void aDeploymentIsNotWaitedForWithoutAnEnd() {
         final var environment = central("STATES", "PUBLISHING");
@@ -798,9 +818,9 @@ class ReleaseScriptTest {
      * the status where it is asked for the version, <code>UPLOADED</code>, the same for an upload,
      * <code>lost</code> for no answer, and one of
      * <code>STATES</code> for each look at the deployment, <code>none</code> for no answer and the
-     * last one for every look after it; gh answers the tag's reference with <code>TAG_OBJECT</code>,
+     * last one for every look after it, and a status such as <code>429</code> for a refused look; gh answers the tag's reference with <code>TAG_OBJECT</code>,
      * its message with <code>TAG_MESSAGE</code>, a comparison with <code>COMPARED</code> and the rules of
-     * the environment with <code>ENVIRONMENT</code>, or everything with <code>GH_FAILS</code>; Maven
+     * the environment with <code>ENVIRONMENT</code> and <code>OPEN_TO</code>, or everything with <code>GH_FAILS</code>; Maven
      * stages the published files of the version into the deploy directory a build names, leaving out
      * <code>MISSING</code> and adding <code>EXTRA</code>; zip packs as it does, after it left out
      * <code>DROPPED</code> and changed <code>CHANGED</code>.
@@ -837,9 +857,10 @@ class ReleaseScriptTest {
                             printf '%s\\n%s' "${uploaded% *}" "${uploaded##* }" ;;
                           *" https://central.sonatype.com/api/v1/publisher/status"*)
                             read -ra states <<<"$STATES"
-                            look="$(grep -c /status "$STAND_INS/curl.calls")"
+                            look="$(sed -n 'H; /\\/upload/h; ${x; p}' "$STAND_INS/curl.calls" | grep -c /status)"
                             state="${states[look - 1]:-${states[-1]}}"
                             [ "$state" != none ] || { echo 'curl: (28) timed out' >&2; exit 28; }
+                            [[ ! "$state" =~ ^4[0-9][0-9]$ ]] || { printf 'refused\\n%s' "$state"; exit 0; }
                             errors=""
                             [ "$state" != FAILED ] || errors=',"errors":{"a":["Javadocs must be provided"]}'
                             printf '{"deploymentState":"%s"%s}\\n200' "$state" "$errors" ;;
@@ -856,6 +877,7 @@ class ReleaseScriptTest {
                         if [ -n "${GH_FAILS:-}" ]; then echo "$GH_FAILS" >&2; exit 1; fi
                         case "$2" in
                           */git/ref/tags/*) [ -n "${TAG_OBJECT:-}" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }; echo "$TAG_OBJECT" ;;
+                          */deployment-branch-policies*) [ "${OPEN_TO:-}" = none ] && echo || echo "${OPEN_TO:-tag v*}" ;;
                           */environments/*) [ -n "${ENVIRONMENT:-}" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }; echo "$ENVIRONMENT" ;;
                           */compare/*) [ -n "${COMPARED:-}" ] || { echo 'HTTP 404: Not Found' >&2; exit 1; }; echo "$COMPARED" ;;
                           */git/tags/*) printf '%s\\n' "$TAG_MESSAGE" ;;

@@ -120,7 +120,7 @@ source_of_the_release() {
 }
 
 approval() {
-  local rules result=0 reviewers bypass tags
+  local rules result=0 reviewers bypass restricted open_to
   local fix="The README's section 'Releasing' says how the environment is set up."
   rules="$(ask_github "repos/$repository/environments/release" \
     '[([.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length), .can_admins_bypass, (.deployment_branch_policy.custom_branch_policies // false)] | join(" ")')" || result=$?
@@ -129,15 +129,21 @@ approval() {
     4) refuse "This repository has no environment 'release'. GitHub would create it without any rule, and the release would be published without an approval. $fix" ;;
     *) refuse "GitHub did not say who approves a release; the log holds its answer. Nothing is wrong with the tag: run the job again." ;;
   esac
-  read -r reviewers bypass tags <<<"$rules"
+  read -r reviewers bypass restricted <<<"$rules"
+  open_to="every branch and tag"
+  if [ "$restricted" = "true" ]; then
+    open_to="$(ask_github "repos/$repository/environments/release/deployment-branch-policies?per_page=100" \
+      '[.branch_policies[] | .type + " " + .name] | sort | join(", ")')" ||
+      refuse "GitHub did not say what the environment 'release' is open to; the log holds its answer. Nothing is wrong with the tag: run the job again."
+  fi
   if [ "$reviewers" = 0 ]; then
     refuse "The environment 'release' names no required reviewer, so the release would be published without an approval. $fix"
   fi
   if [ "$bypass" != "false" ]; then
     refuse "The environment 'release' lets an administrator publish a release past its reviewers. Switch off 'Allow administrators to bypass configured protection rules' in its settings. $fix"
   fi
-  if [ "$tags" != "true" ]; then
-    refuse "The environment 'release' is open to every branch, so a workflow of any branch could ask for the signing key. Open it to tags 'v*' only. $fix"
+  if [ "$open_to" != "tag v*" ]; then
+    refuse "The environment 'release' has to be open to the tags 'v*' and to nothing else, because a workflow of any branch or tag it is open to can ask for the signing key. It is open to: ${open_to:-nothing}. $fix"
   fi
   echo "A release waits for the approval of a reviewer of the environment 'release'."
 }
@@ -370,7 +376,8 @@ $(diff <(echo "$expected") <(echo "$bundled") | sed -n 's/^< /    missing:    /p
 }
 
 # Calls the portal of Maven Central and prints its answer. Ends with status 1 where the portal refused
-# the call, and with 2 where nobody can tell what it made of it. The token goes to curl through a file
+# the call, with 3 where it refused the token, and with 2 where nobody can tell what it made of the
+# call. The token goes to curl through a file
 # descriptor, because every process of a machine can read another one's arguments.
 portal() {
   local answer status
@@ -383,7 +390,7 @@ portal() {
     2??) ;;
     401 | 403)
       echo "Maven Central answered $status: MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_TOKEN are no user token which may publish $group." >&2
-      return 1
+      return 3
       ;;
     4??)
       echo "Maven Central answered $status." >&2
@@ -431,9 +438,13 @@ upload() {
   # gets no answer is made again
   deadline=$((SECONDS + ${CENTRAL_PATIENCE:-2700}))
   while ((SECONDS < deadline)); do
-    if answer="$(portal --max-time 60 --request POST "$central/status?id=$deployment")"; then
-      state="$(sed -nE 's/.*"deploymentState" *: *"([A-Z]+)".*/\1/p' <<<"$answer")"
-    fi
+    result=0
+    answer="$(portal --max-time 60 --request POST "$central/status?id=$deployment")" || result=$?
+    case "$result" in
+      0) state="$(sed -nE 's/.*"deploymentState" *: *"([A-Z]+)".*/\1/p' <<<"$answer")" ;;
+      # no later look gets another answer, while any other refusal may pass
+      3) refuse "Maven Central took the upload of $version, but refuses the token now, so nobody here sees how the deployment $deployment ends. Follow it at $deployments, correct the token, and run this job again once the deployment is published or failed." ;;
+    esac
     case "$state" in
       PUBLISHED)
         echo "Maven Central published $version."

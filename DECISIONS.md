@@ -2459,6 +2459,9 @@ and may only read, and `publish` uploads exactly those files. What is new:
   commit which is not on `main`.
 
 Every build attaches a javadoc jar now, which Maven Central asks for, so the snapshots carry one too.
+It asks every POM for a name, a description, an address, a licence, a developer and the source
+repository as well (https://central.sonatype.org/publish/requirements/), which `PublishedPomsTest`
+checks in every build.
 The root POM names no repository for releases, so a `mvn deploy` of a release version fails.
 
 ### 76. The copies of the engine's interface files, and the code generated from them, are MIT

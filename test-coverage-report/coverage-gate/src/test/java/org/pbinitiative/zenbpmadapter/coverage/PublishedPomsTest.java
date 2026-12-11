@@ -78,7 +78,10 @@ class PublishedPomsTest {
     private static final Pattern FOR_THIS_BUILD_ALONE = Pattern.compile(
             "<(repositories|pluginRepositories|profiles)>");
 
-    /** The fields of https://central.sonatype.org/publish/requirements/, each as it stands in a POM. */
+    /**
+     * What Maven Central asks a POM for, see decision 75 in the repository's DECISIONS.md, each field
+     * as it stands in a POM.
+     */
     private static final Map<String, Pattern> ASKED_FOR_BY_MAVEN_CENTRAL = Map
             .of(
                     "name", Pattern.compile("(?m)^  <name>[^<]+</name>"),
